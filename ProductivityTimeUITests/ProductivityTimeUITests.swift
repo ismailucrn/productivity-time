@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 
@@ -356,6 +357,52 @@ final class ProductivityTimeUITests: XCTestCase {
         statusItem.click()
         app.menuItems["Discard"].click()
         XCTAssertTrue(statusItem.waitForNonExistence(timeout: 5))
+    }
+
+    private var runningApps: [NSRunningApplication] {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.ismailucrn.ProductivityTime").filter { !$0.isTerminated }
+    }
+
+    func testAppStaysOpenWhenASessionEndsWithoutTheWindow() throws {
+        let app = emptyFixtureApp()
+        app.launch()
+        addActivity(named: "Closed Window", in: app)
+        app.buttons["timer.primary"].click()
+        let statusItem = app.statusItems.firstMatch
+        XCTAssertTrue(statusItem.waitForExistence(timeout: 5))
+        let bundleURL = try XCTUnwrap(runningApps.first?.bundleURL)
+
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(app.buttons["timer.primary"].waitForNonExistence(timeout: 5))
+        statusItem.click()
+        app.menuItems["Complete Session"].click()
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertEqual(runningApps.count, 1)
+
+        // Like a click on the Dock icon.
+        NSWorkspace.shared.open(bundleURL)
+        XCTAssertTrue(app.buttons["timer.primary"].waitForExistence(timeout: 10))
+
+        app.typeKey("w", modifierFlags: .command)
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertTrue(runningApps.isEmpty)
+    }
+
+    func testRunningSessionIsOfferedAfterACrash() {
+        let app = XCUIApplication()
+        app.launch()
+        discardRestorableSessionIfNeeded(in: app)
+        addActivity(named: "Crash \(UUID().uuidString)", in: app)
+        app.buttons["timer.primary"].click()
+        XCTAssertTrue(app.buttons["timer.complete"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 2)
+
+        runningApps.forEach { kill($0.processIdentifier, SIGKILL) }
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+        app.launch()
+
+        XCTAssertTrue(app.sheets.buttons["Resume"].waitForExistence(timeout: 5))
+        app.sheets.buttons["Discard"].click()
     }
 
     func testStopwatchPauseAndResetAddsOneHistoryEntry() {

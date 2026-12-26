@@ -19,8 +19,10 @@ protocol SessionRepository {
     func activities() throws -> [Activity]
     func saveCompleted(_ session: CompletedSession) throws
     func completedSessions() throws -> [CompletedSession]
+    func completedSession(_ id: UUID) throws -> CompletedSession?
     func pendingDeliverySessions() throws -> [CompletedSession]
     func deliveryRecords(for sessionID: UUID) throws -> [DestinationDelivery]
+    func deliveryRecords(for sessions: [CompletedSession]) throws -> [DestinationDelivery]
     func pendingDeliveryRecords(for destination: DeliveryDestination, at date: Date) throws -> [DestinationDelivery]
     func claimDelivery(sessionID: UUID, destination: DeliveryDestination, at date: Date) throws -> DestinationDelivery?
     func markDeliverySucceeded(sessionID: UUID, destination: DeliveryDestination) throws
@@ -30,4 +32,15 @@ protocol SessionRepository {
     func updateDeliveryState(sessionID: UUID, to state: DeliveryState) throws
     func saveActive(_ snapshot: ActiveSessionSnapshot?) throws
     func loadActive() throws -> ActiveSessionSnapshot?
+}
+
+/// Simple versions for small stores. `SwiftDataStore` answers each of these with one query.
+extension SessionRepository {
+    func completedSession(_ id: UUID) throws -> CompletedSession? {
+        try completedSessions().first { $0.id == id }
+    }
+
+    func deliveryRecords(for sessions: [CompletedSession]) throws -> [DestinationDelivery] {
+        try sessions.flatMap { try deliveryRecords(for: $0.id) }
+    }
 }

@@ -6,20 +6,34 @@ protocol RefreshTask: AnyObject { func cancel() }
 
 @MainActor
 protocol RefreshScheduling {
-    func scheduleRepeating(every interval: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask
+    /// Repeats at a fixed rhythm that starts after `first`, however long each run takes.
+    func scheduleRepeating(after first: Duration, every interval: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask
+    /// Repeats for saving the running session, which goes on while the counter is hidden.
+    func scheduleCheckpoints(every interval: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask
     func scheduleDeadline(after duration: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask
 }
 
 @MainActor
 final class TaskRefreshScheduler: RefreshScheduling {
-    func scheduleRepeating(every interval: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask {
-        ScheduledTask {
+    func scheduleRepeating(after first: Duration, every interval: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask {
+        let clock = ContinuousClock()
+        let start = clock.now + first
+        return ScheduledTask {
+            var next = start
             while !Task.isCancelled {
-                guard (try? await Task.sleep(for: interval)) != nil else { return }
+                guard (try? await Task.sleep(until: next, clock: clock)) != nil else { return }
                 guard !Task.isCancelled else { return }
                 await action()
+                // Counting from the planned time keeps delays from adding up. Times that have
+                // already passed, as after the Mac slept, are left out.
+                let missed = max(0, Int((next.duration(to: clock.now) / interval).rounded(.down)))
+                next += interval * (missed + 1)
             }
         }
+    }
+
+    func scheduleCheckpoints(every interval: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask {
+        scheduleRepeating(after: interval, every: interval, action: action)
     }
 
     func scheduleDeadline(after duration: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask {
@@ -121,6 +135,7 @@ final class AppModel: ObservableObject {
     private var menuBarCounterEnabled = false
     private var counterTask: (any RefreshTask)?
     private var deadlineTask: (any RefreshTask)?
+    private var checkpointTask: (any RefreshTask)?
     private var didRecoverInterruptedDeliveries = false
     private var notificationGeneration = 0
     private var notesConnectionTestTask: Task<Void, Never>?
@@ -242,12 +257,14 @@ final class AppModel: ObservableObject {
     func createActivity(named rawName: String) throws -> Activity {
         let activity = try repository.createActivity(named: ActivityName(rawName), createdAt: clock.date)
         activities = try repository.activities()
+        clearError()
         return activity
     }
 
     func renameActivity(_ id: UUID, to rawName: String) throws {
         _ = try repository.renameActivity(id, to: ActivityName(rawName))
         activities = try repository.activities()
+        clearError()
     }
 
     func deleteActivity(_ id: UUID) throws {
@@ -259,15 +276,18 @@ final class AppModel: ObservableObject {
         if selectedActivityID == id {
             selectedActivityID = nil
         }
+        clearError()
     }
 
     func setActivityPinned(_ id: UUID, isPinned: Bool) throws {
         try repository.setActivityPinned(id, isPinned: isPinned)
         activities = try repository.activities()
+        clearError()
     }
 
     func selectActivity(_ activityID: UUID?) {
         selectedActivityID = activityID
+        clearError()
     }
 
     func startStopwatch(for activityID: UUID) throws { try start(for: activityID, mode: .stopwatch) }
@@ -276,23 +296,30 @@ final class AppModel: ObservableObject {
     func pause() throws {
         guard let runtime else { throw AppModelError.noActiveSession }
         try apply(runtime.engine.pause())
+        clearError()
     }
 
     func resume() throws {
         guard let runtime else { throw AppModelError.noActiveSession }
         try apply(runtime.engine.resume())
+        clearError()
     }
 
     func reset() throws {
         guard let runtime else { throw AppModelError.noActiveSession }
         try apply(runtime.engine.reset())
-        if self.runtime != nil, runtime.engine.state == .idle { clearRuntime() }
+        if self.runtime != nil, runtime.engine.state == .idle {
+            clearRuntime()
+            saveCheckpoint()
+        }
+        clearError()
     }
 
     func cancel() throws {
         guard let runtime else { throw AppModelError.noActiveSession }
         try apply(runtime.engine.cancel())
         if self.runtime != nil, runtime.engine.state == .idle { clearRuntime() }
+        clearError()
     }
 
     func setCounterVisible(_ isVisible: Bool) {
@@ -305,10 +332,8 @@ final class AppModel: ObservableObject {
     }
 
     func snapshotForGracefulQuit() throws {
-        guard let runtime else {
-            try repository.saveActive(nil)
-            return
-        }
+        // Without a session there is nothing to save, and a stored one is still waiting for an answer.
+        guard let runtime else { return }
         // Save the paused representation before cancelling in-memory work so a
         // graceful termination never loses a running session between commands.
         guard let snapshot = makeSnapshot() else { return }
@@ -325,7 +350,7 @@ final class AppModel: ObservableObject {
         let engine = TimerEngine(mode: mode, clock: clock, restoredDuration: snapshot.duration, state: .paused)
         runtime = ActiveRuntime(id: snapshot.id, activityID: snapshot.activityID, title: snapshot.titleSnapshot, engine: engine)
         restorableSession = nil
-        try repository.saveActive(nil)
+        // This also replaces the stored session with the resumed one.
         try apply(engine.resume())
     }
 
@@ -373,6 +398,7 @@ final class AppModel: ObservableObject {
         do {
             try credentialStore.writeToken(Data(value.utf8))
             isNotionTokenConfigured = true
+            clearError()
             resetNotionConnectionTestState()
         } catch {
             lastError = "Notion token could not be updated. Check Keychain access and try again."
@@ -384,6 +410,7 @@ final class AppModel: ObservableObject {
         do {
             try credentialStore.removeToken()
             isNotionTokenConfigured = false
+            clearError()
             resetNotionConnectionTestState()
         } catch {
             lastError = "Notion token could not be updated. Check Keychain access and try again."
@@ -406,6 +433,7 @@ final class AppModel: ObservableObject {
                 self.refreshDeliveryStateAfterDelivery()
                 guard self.notesConnectionTestGeneration == generation else { return }
                 self.notesConnectionTestState = .succeeded
+                self.clearError()
                 self.notesConnectionTestTask = nil
             } catch {
                 guard self.notesConnectionTestGeneration == generation else { return }
@@ -433,6 +461,7 @@ final class AppModel: ObservableObject {
                 self.refreshDeliveryStateAfterDelivery()
                 guard self.notionConnectionTestGeneration == generation else { return }
                 self.notionConnectionTestState = .succeeded
+                self.clearError()
                 self.notionConnectionTestTask = nil
             } catch {
                 guard self.notionConnectionTestGeneration == generation else { return }
@@ -462,6 +491,7 @@ final class AppModel: ObservableObject {
         let engine = TimerEngine(mode: mode, clock: clock)
         runtime = ActiveRuntime(id: UUID(), activityID: activity.id, title: activity.name.value, engine: engine)
         try apply(engine.start())
+        clearError()
     }
 
     private func apply(_ transition: TimerTransition) throws {
@@ -471,6 +501,7 @@ final class AppModel: ObservableObject {
         case .stateChanged:
             publishRuntime()
             rescheduleTasks()
+            saveCheckpoint()
             updateTimerNotificationForCurrentState()
         case let .completion(completion):
             do {
@@ -480,21 +511,58 @@ final class AppModel: ObservableObject {
                 record(error)
                 throw error
             }
-            clearRuntime()
+            // The notification stays, because it is due at this very moment.
+            clearRuntime(shouldRemoveTimerNotification: false)
         }
     }
 
     func record(_ error: Error) {
-        lastError = "The session could not be saved. \(error.localizedDescription)"
+        lastError = Self.message(for: error)
+    }
+
+    private func clearError() {
+        if lastError != nil { lastError = nil }
+    }
+
+    private static func message(for error: Error) -> String {
+        switch error {
+        case SessionRepositoryError.activityNameConflict:
+            "An activity with this name already exists."
+        case SessionRepositoryError.activityNotFound, AppModelError.activityNotFound:
+            "This activity no longer exists."
+        case SessionRepositoryError.activityHasActiveSession:
+            "This activity has an active session. End the session before you delete the activity."
+        case ActivityName.ValidationError.empty:
+            "Enter a name for the activity."
+        case ActivityName.ValidationError.tooLong:
+            "The activity name is too long. Use 80 characters or fewer."
+        case AppModelError.activeSessionAlreadyExists:
+            "Another session is already active. End it before you start a new one."
+        case AppModelError.noActiveSession:
+            "There is no active session."
+        default:
+            "Your changes could not be saved. \(error.localizedDescription)"
+        }
     }
 
     private func persist(completion: TimerCompletion) throws {
         guard let runtime else { return }
         let session = CompletedSession(id: UUID(), activityID: runtime.activityID, titleSnapshot: runtime.title, mode: runtime.engine.mode == .stopwatch ? .stopwatch : .timer, duration: completion.duration, completedAt: completion.completedAt, deliveryState: .pending)
         try repository.saveCompleted(session)
+        // Right after the save, so that a recorded session is never offered for resuming.
+        saveCheckpoint()
         completedSessions = try repository.completedSessions()
         try refreshDeliveryRecords()
         deliverAllPendingInBackground()
+    }
+
+    /// Stores the session as it is now, or nothing once it has ended, so that a crash or a power loss costs only the time since.
+    private func saveCheckpoint() {
+        do {
+            try repository.saveActive(makeSnapshot())
+        } catch {
+            record(error)
+        }
     }
 
     private func makeSnapshot() -> ActiveSessionSnapshot? {
@@ -526,8 +594,10 @@ final class AppModel: ObservableObject {
         }
         counterTask?.cancel()
         deadlineTask?.cancel()
+        checkpointTask?.cancel()
         counterTask = nil
         deadlineTask = nil
+        checkpointTask = nil
         runtime = nil
         publishRuntime()
     }
@@ -549,10 +619,22 @@ final class AppModel: ObservableObject {
         deadlineTask?.cancel()
         counterTask = nil
         deadlineTask = nil
-        guard let runtime, runtime.engine.state == .running else { return }
+        guard let runtime, runtime.engine.state == .running else {
+            checkpointTask?.cancel()
+            checkpointTask = nil
+            return
+        }
         if needsCounterRefresh {
             let runtimeID = runtime.id
-            counterTask = refreshScheduler.scheduleRepeating(every: .seconds(1)) { [weak self] in self?.refreshDisplay(for: runtimeID) }
+            let first = Self.timeToNextSecond(of: runtime.engine.displayDuration, countsDown: runtime.engine.mode != .stopwatch)
+            counterTask = refreshScheduler.scheduleRepeating(after: first, every: .seconds(1)) { [weak self] in self?.refreshDisplay(for: runtimeID) }
+        }
+        if checkpointTask == nil {
+            let runtimeID = runtime.id
+            checkpointTask = refreshScheduler.scheduleCheckpoints(every: Self.checkpointInterval) { [weak self] in
+                guard let self, self.runtime?.id == runtimeID else { return }
+                self.saveCheckpoint()
+            }
         }
         if runtime.engine.mode != .stopwatch {
             let runtimeID = runtime.id
@@ -560,9 +642,18 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private static let checkpointInterval = Duration.seconds(15)
+
+    /// How long until the shown whole second changes. Refreshing right after each change keeps
+    /// the clock from skipping a second.
+    static func timeToNextSecond(of duration: Duration, countsDown: Bool) -> Duration {
+        let fraction = duration - .seconds(duration.components.seconds)
+        return countsDown ? max(fraction, .milliseconds(1)) : .seconds(1) - fraction
+    }
+
     private func refreshDisplay(for runtimeID: UUID) {
         guard runtime?.id == runtimeID else { return }
-        // This is presentation-only; persistence happens only on transitions and lifecycle events.
+        // This is presentation-only; persistence happens on transitions, checkpoints and lifecycle events.
         publishRuntime()
     }
 
@@ -629,9 +720,8 @@ final class AppModel: ObservableObject {
 
     private func refreshDeliveryRecords() throws {
         var values = [UUID: [DeliveryDestination: DestinationDelivery]]()
-        for session in completedSessions {
-            let records = try repository.deliveryRecords(for: session.id)
-            values[session.id] = Dictionary(uniqueKeysWithValues: records.map { ($0.destination, $0) })
+        for record in try repository.deliveryRecords(for: completedSessions) {
+            values[record.sessionID, default: [:]][record.destination] = record
         }
         deliveryRecordsBySessionID = values
     }

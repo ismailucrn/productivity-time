@@ -16,7 +16,13 @@ protocol DeliveryCoordinating: AnyObject {
         let jobs: [DestinationDelivery]
         do { jobs = try repository.pendingDeliveryRecords(for: destination, at: now()) }
         catch { return [failed(sessionID: nil, destination: destination, category: .pendingFetch)] }
-        var results = [DeliveryAttemptResult](); for job in jobs { results.append(await deliver(sessionID: job.sessionID, destination: destination)) }; return results
+        var results = [DeliveryAttemptResult](); for job in jobs {
+            let result = await deliver(sessionID: job.sessionID, destination: destination)
+            results.append(result)
+            // The other jobs would fail the same way, as when Notion was never set up.
+            if result.outcome == .failed(DeliveryError.configuration.category) { break }
+        }
+        return results
     }
     func deliverAllPending() async -> [DeliveryAttemptResult] { await deliverPending(destination: .appleNotes) + deliverPending(destination: .notion) }
     func retry(sessionID: UUID, destination: DeliveryDestination) async -> DeliveryAttemptResult {
@@ -42,7 +48,7 @@ protocol DeliveryCoordinating: AnyObject {
 
         let session: CompletedSession
         do {
-            guard let value = try repository.completedSessions().first(where: { $0.id == sessionID }) else {
+            guard let value = try repository.completedSession(sessionID) else {
                 return await markClaimFailed(sessionID: sessionID, destination: destination, category: DeliveryAttemptFailureCategory.sessionLoad.rawValue, retryNotBefore: nil)
             }
             session = value

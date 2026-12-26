@@ -347,7 +347,8 @@ private actor FailingNotionSink: NotionSessionSink {
 }
 
 @MainActor private final class CompositionRefreshScheduler: RefreshScheduling {
-    func scheduleRepeating(every interval: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask { CompositionRefreshTask() }
+    func scheduleRepeating(after first: Duration, every interval: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask { CompositionRefreshTask() }
+    func scheduleCheckpoints(every interval: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask { CompositionRefreshTask() }
     func scheduleDeadline(after duration: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask { CompositionRefreshTask() }
 }
 @MainActor private final class CompositionRefreshTask: RefreshTask { func cancel() {} }

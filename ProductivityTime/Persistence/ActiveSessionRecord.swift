@@ -20,7 +20,22 @@ final class ActiveSessionRecord {
         modeRawValue = snapshot.mode.rawValue
         configuredDurationSeconds = snapshot.configuredDuration?.timeInterval
         durationSeconds = snapshot.duration.timeInterval
-        stateRawValue = switch snapshot.state {
+        stateRawValue = Self.rawValue(of: snapshot.state)
+    }
+
+    /// Changes the one stored record in place, because its key has to stay unique.
+    func update(from snapshot: ActiveSessionSnapshot) {
+        id = snapshot.id
+        activityID = snapshot.activityID
+        titleSnapshot = snapshot.titleSnapshot
+        modeRawValue = snapshot.mode.rawValue
+        configuredDurationSeconds = snapshot.configuredDuration?.timeInterval
+        durationSeconds = snapshot.duration.timeInterval
+        stateRawValue = Self.rawValue(of: snapshot.state)
+    }
+
+    private static func rawValue(of state: TimerState) -> String {
+        switch state {
         case .idle: "idle"
         case .running: "running"
         case .paused: "paused"

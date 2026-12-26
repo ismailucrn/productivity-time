@@ -7,10 +7,8 @@ struct ProductivityTimeApp: App {
     @NSApplicationDelegateAdaptor(AppLifecycleController.self) private var lifecycle
     @Environment(\.openWindow) private var openWindow
 
-    private static let mainWindowID = "main"
-
     var body: some Scene {
-        Window("Productivity Time", id: Self.mainWindowID) {
+        Window("Productivity Time", id: AppLifecycleController.mainWindowID) {
             ContentView()
                 .environmentObject(model)
                 .task { startLifecycleIfNeeded() }
@@ -37,9 +35,9 @@ struct ProductivityTimeApp: App {
 
     private func showMainWindow() {
         NSApp.activate()
-        openWindow(id: Self.mainWindowID)
+        openWindow(id: AppLifecycleController.mainWindowID)
         NSApp.windows
-            .filter { $0.isMiniaturized && $0.identifier?.rawValue.hasPrefix(Self.mainWindowID) == true }
+            .filter { $0.isMiniaturized && $0.identifier?.rawValue.hasPrefix(AppLifecycleController.mainWindowID) == true }
             .forEach { $0.deminiaturize(nil) }
     }
 }

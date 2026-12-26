@@ -221,6 +221,40 @@ final class SwiftDataStoreTests: XCTestCase {
         XCTAssertEqual(restored.state, .paused)
     }
 
+    func testSingleSessionLookupMatchesTheHistory() throws {
+        let activity = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
+        let session = makeSession(activity: activity)
+        try store.saveCompleted(session)
+        try store.saveCompleted(makeSession(activity: activity))
+        _ = try store.claimDelivery(sessionID: session.id, destination: .notion, at: .now)
+
+        XCTAssertEqual(try store.completedSession(session.id), try store.completedSessions().first { $0.id == session.id })
+        XCTAssertNil(try store.completedSession(UUID()))
+        XCTAssertEqual(
+            Set(try store.deliveryRecords(for: [session]).map(\.phase)),
+            [.pending, .delivering]
+        )
+        XCTAssertEqual(try store.deliveryRecords(for: [session]).count, 2)
+    }
+
+    // Reading the history once ran several queries for each session, which froze the app for
+    // seconds with 100 of them. The limit is generous, because the machine can be slow.
+    func testLargeHistoryLoadsQuickly() throws {
+        let activity = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
+        let sessions = (0..<400).map { _ in makeSession(activity: activity) }
+        try sessions.forEach(store.saveCompleted)
+        let freshStore = try SwiftDataStore(container: container)
+
+        let elapsed = try ContinuousClock().measure {
+            let history = try freshStore.completedSessions()
+            XCTAssertEqual(history.count, 400)
+            XCTAssertEqual(try freshStore.deliveryRecords(for: history).count, 800)
+        }
+
+        print("Loaded 400 sessions in \(elapsed)")
+        XCTAssertLessThan(elapsed, .seconds(1.5))
+    }
+
     func testLoadingPausedSnapshotDoesNotCountClosedProcessTime() throws {
         let activity = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
         try store.saveActive(makeSnapshot(activity: activity, duration: .seconds(25)))

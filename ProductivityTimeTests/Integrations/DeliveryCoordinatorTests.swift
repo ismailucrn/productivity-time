@@ -68,6 +68,26 @@ final class DeliveryCoordinatorTests: XCTestCase {
         XCTAssertEqual(notionPhase, .failed)
     }
 
+    func testDeliveryStopsAfterTheFirstJobWhenTheDestinationIsNotConfigured() async {
+        let sessions = [makeSession(), makeSession()]
+        let jobs = sessions.map {
+            DestinationDelivery(sessionID: $0.id, destination: .appleNotes, phase: .pending, errorCategory: nil, retryNotBefore: nil)
+        }
+        let repository = CoordinatorRepository(sessions: sessions, jobs: jobs)
+        let coordinator = DeliveryCoordinator(
+            repository: repository,
+            notes: AppleNotesAdapter(),
+            notion: NotionAPIClient(),
+            notesTarget: { NotesTarget(noteName: "") },
+            notionConfiguration: { NotionConfiguration(dataSourceID: "") }
+        )
+
+        let results = await coordinator.deliverPending(destination: .appleNotes)
+
+        XCTAssertEqual(results.map(\.outcome), [.failed("configuration")])
+        XCTAssertEqual(repository.phase(for: sessions[1].id, destination: .appleNotes), .pending)
+    }
+
     // Would fail if awaiting an external sink released the main actor without a
     // per-job in-flight guard, allowing duplicate external writes.
     func testConcurrentDeliveryOfTheSameJobUsesOneExternalWriteAndOneTerminalMark() async {

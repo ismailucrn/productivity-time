@@ -96,12 +96,16 @@ final class MenuBarTimerTests: XCTestCase {
         let activity = try model.createActivity(named: "Writing")
         let lifecycle = AppLifecycleController()
         try lifecycle.start(model: model)
-        XCTAssertTrue(lifecycle.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
-
         try model.startStopwatch(for: activity.id)
+        lifecycle.mainWindowWillClose()
         XCTAssertFalse(lifecycle.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
 
+        // AppKit asks again when the menu bar item goes away.
         try model.cancel()
+        XCTAssertFalse(lifecycle.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
+
+        lifecycle.mainWindowDidOpen()
+        lifecycle.mainWindowWillClose()
         XCTAssertTrue(lifecycle.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
     }
 
