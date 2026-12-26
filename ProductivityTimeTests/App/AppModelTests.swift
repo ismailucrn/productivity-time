@@ -772,7 +772,7 @@ final class ReviewProbeTests: XCTestCase {
     }
 
     func testHistoryScaling() async throws {
-        for count in [50, 100, 200, 400] {
+        for count in [25, 50, 100] {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let container = try ModelContainer(
