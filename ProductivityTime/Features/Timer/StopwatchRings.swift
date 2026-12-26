@@ -13,6 +13,7 @@ enum StopwatchRings {
     static let secondsPerRing = 300.0
     static let ringsPerHour = 12
     static let coreRadius = 20.0
+    static let dotRadius = 13.0
 
     static func tone(ofRing index: Int) -> Tone {
         if index % ringsPerHour == ringsPerHour - 1 { return .hour }
@@ -30,7 +31,8 @@ enum StopwatchRings {
     }
 }
 
-/// All rings of one tone, including the part of the current ring that is already drawn.
+/// All rings of one tone, including the part of the current ring that is already drawn. The dot
+/// in the middle has the hour tone.
 struct StopwatchRingsShape: Shape {
     let tone: StopwatchRings.Tone
     var seconds: Double
@@ -53,6 +55,10 @@ struct StopwatchRingsShape: Shape {
         let part = progress - Double(completed)
 
         var path = Path()
+        if tone == .hour {
+            let dot = StopwatchRings.dotRadius * scale
+            path.addEllipse(in: CGRect(x: center.x - dot, y: center.y - dot, width: dot * 2, height: dot * 2))
+        }
         for index in 0...completed where StopwatchRings.tone(ofRing: index) == tone {
             let inner = (StopwatchRings.coreRadius + Double(index) * ringWidth) * scale
             let outer = inner + ringWidth * scale
