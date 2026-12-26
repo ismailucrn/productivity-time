@@ -27,6 +27,8 @@ enum UITestAppModelFactory {
             try store.markDeliveryFailed(sessionID: session.id, destination: .notion, errorCategory: "network", retryNotBefore: nil)
         }
 
+        if arguments.contains("summary-week") { try addSessionsThisWeek(to: store) }
+
         let model = AppModel(
             repository: store,
             clock: ContinuousMonotonicClock(),
@@ -36,6 +38,33 @@ enum UITestAppModelFactory {
         )
         try model.loadPersistedState()
         return model
+    }
+
+    /// Sessions on each day of this week up to today, with the same total today whenever it runs.
+    private static func addSessionsThisWeek(to store: SwiftDataStore) throws {
+        let names = ["Writing", "Deep Work", "Reading", "Design"]
+        let activities = try names.enumerated().map { index, name in
+            try store.createActivity(named: ActivityName(name), createdAt: Date(timeIntervalSince1970: 1_704_067_000 + Double(index)))
+        }
+        let earlierMinutes = [[60, 90, 30, 0], [45, 120, 0, 40], [0, 60, 45, 75]]
+        let calendar = Calendar.current
+        let now = Date.now
+        let week = WeekSummary(sessions: [], now: now, calendar: calendar)
+        for (index, day) in week.days.enumerated() where day.start <= week.today.start {
+            let isToday = day == week.today
+            let minutes = isToday ? [50, 95, 25, 0] : earlierMinutes[index % earlierMinutes.count]
+            for (activity, minutes) in zip(activities, minutes) where minutes > 0 {
+                try store.saveCompleted(CompletedSession(
+                    id: UUID(),
+                    activityID: activity.id,
+                    titleSnapshot: activity.name.value,
+                    mode: .stopwatch,
+                    duration: .seconds(minutes * 60),
+                    completedAt: isToday ? now : day.start.addingTimeInterval(43_200),
+                    deliveryState: .pending
+                ))
+            }
+        }
     }
 }
 

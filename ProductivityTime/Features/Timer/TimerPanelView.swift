@@ -5,7 +5,7 @@ import SwiftUI
 struct TimerPanelView: View {
     @EnvironmentObject private var model: AppModel
     let palette: ActivityPalette
-    @Binding var showingHistory: Bool
+    @Binding var openPanel: SidePanelKind?
     @State private var isTimerMode = false
     @State private var minutes = 25
     @State private var minutesText = "25"
@@ -73,16 +73,29 @@ struct TimerPanelView: View {
             .accessibilityLabel("Mode")
             .accessibilityIdentifier("timer.mode")
 
-            Button { showingHistory.toggle() } label: {
-                Image(systemName: "clock.arrow.circlepath")
-            }
-            .buttonStyle(PillButtonStyle(background: translucent, foreground: ink, height: 44, horizontalPadding: 0))
-            .help("History")
-            .accessibilityLabel("History")
-            .accessibilityIdentifier("history.show")
+            panelButton("Summary", systemImage: "chart.bar.fill", panel: .summary)
+                .accessibilityIdentifier("summary.show")
+            panelButton("History", systemImage: "clock.arrow.circlepath", panel: .history)
+                .accessibilityIdentifier("history.show")
         }
         .padding(.top, 6)
         .padding(.trailing, -28)
+    }
+
+    private func panelButton(_ title: String, systemImage: String, panel: SidePanelKind) -> some View {
+        let isOpen = openPanel == panel
+        return Button { openPanel = isOpen ? nil : panel } label: {
+            Image(systemName: systemImage)
+        }
+        .buttonStyle(PillButtonStyle(
+            background: isOpen ? .panel : translucent,
+            foreground: isOpen ? .white : ink,
+            height: 44,
+            horizontalPadding: 0
+        ))
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
     }
 
     private func modeButton(_ title: String, isTimer: Bool) -> some View {

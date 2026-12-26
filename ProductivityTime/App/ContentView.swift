@@ -3,17 +3,17 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var showingHistory = false
+    @State private var openPanel: SidePanelKind?
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                TimerPanelView(palette: palette, showingHistory: $showingHistory)
+                TimerPanelView(palette: palette, openPanel: $openPanel)
                 ActivityDockView()
                     .padding([.horizontal, .bottom], 14)
             }
-            if showingHistory {
-                HistoryView { showingHistory = false }
+            if let openPanel {
+                panel(openPanel)
                     .frame(width: 360)
                     .padding([.vertical, .trailing], 12)
                     .ignoresSafeArea(.container, edges: .top)
@@ -29,6 +29,14 @@ struct ContentView: View {
             Button("Discard", role: .destructive) { perform { try model.discardRestoredSession() } }.accessibilityIdentifier("restore.discard")
         } message: {
             Text("The saved session was paused when the app quit.")
+        }
+    }
+
+    @ViewBuilder
+    private func panel(_ kind: SidePanelKind) -> some View {
+        switch kind {
+        case .summary: SummaryView { openPanel = nil }
+        case .history: HistoryView { openPanel = nil }
         }
     }
 
@@ -75,6 +83,7 @@ extension AppModel {
 extension Color {
     static let panel = Color(hex: 0x15151A)
     static let panelControl = Color(hex: 0x34343E)
+    static let panelTrack = Color(hex: 0x24242C)
     static let panelSecondaryText = Color(hex: 0xB9B9C4)
 
     init(hex: UInt32) {
@@ -84,6 +93,51 @@ extension Color {
             green: Double((hex >> 8) & 0xFF) / 255,
             blue: Double(hex & 0xFF) / 255
         )
+    }
+}
+
+/// The panels that open on the right, one at a time.
+enum SidePanelKind {
+    case summary
+    case history
+}
+
+/// The dark panel on the right, with its title and close button.
+struct SidePanel<Content: View>: View {
+    let title: String
+    /// The start of the accessibility identifiers, as in "history.close".
+    let identifier: String
+    let onClose: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 26, weight: .heavy).width(.expanded))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(PillButtonStyle(background: .panelControl, foreground: .white, height: 44, horizontalPadding: 0))
+                .keyboardShortcut(.cancelAction)
+                .help("Close \(title)")
+                .accessibilityLabel("Close \(title)")
+                .accessibilityIdentifier("\(identifier).close")
+            }
+            content
+        }
+        .padding(.top, 20)
+        .padding(.horizontal, 24)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .foregroundStyle(.white)
+        .background(Color.panel)
+        .clipShape(RoundedRectangle(cornerRadius: 28))
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(title) panel")
+        .accessibilityIdentifier("\(identifier).card")
     }
 }
 

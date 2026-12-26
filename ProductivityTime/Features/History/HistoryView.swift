@@ -5,22 +5,7 @@ struct HistoryView: View {
     let onClose: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("History")
-                    .font(.system(size: 26, weight: .heavy).width(.expanded))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(PillButtonStyle(background: .panelControl, foreground: .white, height: 44, horizontalPadding: 0))
-                .keyboardShortcut(.cancelAction)
-                .help("Close History")
-                .accessibilityLabel("Close History")
-                .accessibilityIdentifier("history.close")
-            }
-
+        SidePanel(title: "History", identifier: "history", onClose: onClose) {
             if model.completedSessions.isEmpty {
                 ContentUnavailableView(
                     "No Completed Sessions",
@@ -40,16 +25,6 @@ struct HistoryView: View {
                 .accessibilityIdentifier("history.list")
             }
         }
-        .padding(.top, 20)
-        .padding(.horizontal, 24)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .foregroundStyle(.white)
-        .background(Color.panel)
-        .clipShape(RoundedRectangle(cornerRadius: 28))
-        .environment(\.colorScheme, .dark)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("History panel")
-        .accessibilityIdentifier("history.card")
     }
 
     private func row(for session: CompletedSession) -> some View {
