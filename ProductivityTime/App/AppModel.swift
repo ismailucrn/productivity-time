@@ -118,6 +118,7 @@ final class AppModel: ObservableObject {
     private let notionSink: any NotionSessionSink
     private var runtime: ActiveRuntime?
     private var counterVisible = true
+    private var menuBarCounterEnabled = false
     private var counterTask: (any RefreshTask)?
     private var deadlineTask: (any RefreshTask)?
     private var didRecoverInterruptedDeliveries = false
@@ -295,8 +296,12 @@ final class AppModel: ObservableObject {
     }
 
     func setCounterVisible(_ isVisible: Bool) {
-        counterVisible = isVisible
-        rescheduleTasks()
+        updateCounterRefresh { counterVisible = isVisible }
+    }
+
+    /// The menu bar item needs the counter even when the window is hidden.
+    func setMenuBarCounterEnabled(_ isEnabled: Bool) {
+        updateCounterRefresh { menuBarCounterEnabled = isEnabled }
     }
 
     func snapshotForGracefulQuit() throws {
@@ -527,13 +532,25 @@ final class AppModel: ObservableObject {
         publishRuntime()
     }
 
+    private var needsCounterRefresh: Bool { counterVisible || menuBarCounterEnabled }
+
+    /// Restarts the refresh only when the need for it changes, so that window focus changes
+    /// do not shift the one-second rhythm of the menu bar counter.
+    private func updateCounterRefresh(_ change: () -> Void) {
+        let neededRefresh = needsCounterRefresh
+        change()
+        guard needsCounterRefresh != neededRefresh else { return }
+        if needsCounterRefresh, runtime != nil { publishRuntime() }
+        rescheduleTasks()
+    }
+
     private func rescheduleTasks() {
         counterTask?.cancel()
         deadlineTask?.cancel()
         counterTask = nil
         deadlineTask = nil
         guard let runtime, runtime.engine.state == .running else { return }
-        if counterVisible {
+        if needsCounterRefresh {
             let runtimeID = runtime.id
             counterTask = refreshScheduler.scheduleRepeating(every: .seconds(1)) { [weak self] in self?.refreshDisplay(for: runtimeID) }
         }

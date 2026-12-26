@@ -236,6 +236,27 @@ final class ProductivityTimeUITests: XCTestCase {
         addActivity(named: "Writing \(UUID().uuidString)", in: app)
     }
 
+    func testActiveSessionShowsAMenuBarItemThatOutlivesTheWindow() {
+        let app = emptyFixtureApp()
+        app.launch()
+        addActivity(named: "Menu Bar \(UUID().uuidString)", in: app)
+        XCTAssertFalse(app.statusItems.firstMatch.exists)
+
+        app.buttons["timer.primary"].click()
+        let statusItem = app.statusItems.firstMatch
+        XCTAssertTrue(statusItem.waitForExistence(timeout: 5))
+
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(app.buttons["timer.primary"].waitForNonExistence(timeout: 5))
+        statusItem.click()
+        app.menuItems["Open Productivity Time"].click()
+        XCTAssertTrue(app.buttons["timer.primary"].waitForExistence(timeout: 5))
+
+        statusItem.click()
+        app.menuItems["Discard"].click()
+        XCTAssertTrue(statusItem.waitForNonExistence(timeout: 5))
+    }
+
     func testStopwatchPauseAndResetAddsOneHistoryEntry() {
         let app = XCUIApplication()
         app.launch()
