@@ -56,13 +56,10 @@ struct StopwatchRingsShape: Shape {
         for index in 0...completed where StopwatchRings.tone(ofRing: index) == tone {
             let inner = (StopwatchRings.coreRadius + Double(index) * ringWidth) * scale
             let outer = inner + ringWidth * scale
-            if index < completed {
-                path.addArc(center: center, radius: outer, from: 0, to: 1)
-                path.addArc(center: center, radius: inner, from: 1, to: 0)
-            } else if part > 0 {
-                path.addArc(center: center, radius: outer, from: 0, to: part)
-                path.addArc(center: center, radius: inner, from: part, to: 0)
-            }
+            let end = index < completed ? 1 : part
+            guard end > 0 else { continue }
+            path.addArc(center: center, radius: outer, from: 0, to: end)
+            path.addArc(center: center, radius: inner, from: end, to: 0)
             path.closeSubpath()
         }
         return path
