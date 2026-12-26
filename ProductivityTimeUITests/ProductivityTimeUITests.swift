@@ -425,30 +425,37 @@ final class ReviewProbeUITests: XCTestCase {
     }
 
     func testTimerEndsWhileWindowIsClosed() {
-        let app = launch()
-        add("Closed", in: app)
+        let app = launch([])
+        if app.sheets.buttons["Discard"].waitForExistence(timeout: 2) { app.sheets.buttons["Discard"].click() }
+        add("Closed timer", in: app)
         app.buttons["timer.mode.timer"].click()
         let duration = app.textFields["timer.duration"]
         duration.doubleClick()
         duration.typeText("1")
         app.buttons["timer.primary"].click()
         app.typeKey("w", modifierFlags: .command)
-        Thread.sleep(forTimeInterval: 65)
-        print("PROBE after timer end: running=\(app.state != .notRunning) windows=\(app.windows.count) statusItems=\(app.statusItems.count)")
-        shot("after-timer-end-window-closed", XCUIScreen.main.screenshot())
-        let opened = expectation(description: "reopen")
-        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: ProcessInfo.processInfo.environment["PROBE_APP"] ?? "/none"), configuration: .init()) { _, error in
-            print("PROBE reopen error: \(String(describing: error))")
-            opened.fulfill()
+        for second in stride(from: 0, through: 70, by: 10) {
+            print("PROBE timer t=\(second) running=\(app.state != .notRunning)")
+            Thread.sleep(forTimeInterval: 10)
         }
-        wait(for: [opened], timeout: 20)
-        print("PROBE window after reopen: \(app.buttons["timer.primary"].waitForExistence(timeout: 8))")
-        if app.buttons["history.show"].exists {
-            app.buttons["history.show"].click()
-            Thread.sleep(forTimeInterval: 1)
-            shot("reopened-with-history", XCUIScreen.main.screenshot())
+        if app.state != .notRunning { app.terminate() }
+    }
+
+    func testStopwatchCompletedFromMenuWhileWindowIsClosed() {
+        let app = launch([])
+        if app.sheets.buttons["Discard"].waitForExistence(timeout: 2) { app.sheets.buttons["Discard"].click() }
+        add("Closed stopwatch", in: app)
+        app.buttons["timer.primary"].click()
+        app.typeKey("w", modifierFlags: .command)
+        Thread.sleep(forTimeInterval: 3)
+        print("PROBE stopwatch running after close=\(app.state != .notRunning)")
+        app.statusItems.firstMatch.click()
+        app.menuItems["Complete Session"].click()
+        for _ in 0..<4 {
+            Thread.sleep(forTimeInterval: 2)
+            print("PROBE stopwatch running after Complete=\(app.state != .notRunning)")
         }
-        app.terminate()
+        if app.state != .notRunning { app.terminate() }
     }
 
     func testSmallestWindowTimerSetupWithHistory() {

@@ -14,10 +14,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: units-scaling, only: "-only-testing:ProductivityTimeTests/ReviewProbeTests/testHistoryScaling"}
-          - {name: units-clock, only: "-only-testing:ProductivityTimeTests/ReviewProbeTests/testCountdownSequence -only-testing:ProductivityTimeTests/ReviewProbeTests/testErrorIsNeverCleared"}
-          - {name: ui-closed, only: "-only-testing:ProductivityTimeUITests/ReviewProbeUITests/testTimerEndsWhileWindowIsClosed -only-testing:ProductivityTimeUITests/ReviewProbeUITests/testKillLosesRunningSession"}
-          - {name: ui-look, only: "-only-testing:ProductivityTimeUITests/ReviewProbeUITests/testMenuBarLook -only-testing:ProductivityTimeUITests/ReviewProbeUITests/testSmallestWindowTimerSetupWithHistory -only-testing:ProductivityTimeUITests/ReviewProbeUITests/testNotificationPermission -only-testing:ProductivityTimeUITests/ReviewProbeUITests/testClockWhileAnotherAppIsFocused"}
+          - {name: closed-timer, only: "-only-testing:ProductivityTimeUITests/ReviewProbeUITests/testTimerEndsWhileWindowIsClosed"}
+          - {name: closed-stopwatch, only: "-only-testing:ProductivityTimeUITests/ReviewProbeUITests/testStopwatchCompletedFromMenuWhileWindowIsClosed"}
+          - {name: ui-look, only: "-only-testing:ProductivityTimeUITests/ReviewProbeUITests/testMenuBarLook -only-testing:ProductivityTimeUITests/ReviewProbeUITests/testSmallestWindowTimerSetupWithHistory -only-testing:ProductivityTimeUITests/ReviewProbeUITests/testNotificationPermission"}
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +25,12 @@ jobs:
       - run: TEST_RUNNER_PROBE_APP="$PWD/.build/DerivedData/Build/Products/Debug/ProductivityTime.app" xcodebuild $XCODE_ARGS test-without-building ${{ matrix.only }} -resultBundlePath .build/p.xcresult
       - if: ${{ !cancelled() }}
         run: xcrun xcresulttool export attachments --path .build/p.xcresult --output-path .build/shots
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with: {name: "shots-${{ matrix.name }}", path: .build/shots, if-no-files-found: ignore}
+      - if: ${{ !cancelled() }}
+        run: |
+          cat /tmp/probe.txt || true
+          sqlite3 "$HOME/Library/Application Support/default.store" "select 'STORE', ZTITLESNAPSHOT, ZMODERAWVALUE, ZDURATIONSECONDS from ZSESSIONRECORD" || true
+          ls "$HOME/Library/Logs/DiagnosticReports" || true
+          cd .build/shots && jq -r '.[].attachments[]|"\(.exportedFileName) \(.suggestedHumanReadableName)"' manifest.json | while read -r f n; do
+            sips -s format jpeg -s formatOptions 60 -Z 1100 "$f" --out /tmp/x.jpg >/dev/null || continue
+            echo "SHOT-BEGIN ${n// /_}"; base64 -i /tmp/x.jpg | fold -w 4000; echo "SHOT-END"
+          done
