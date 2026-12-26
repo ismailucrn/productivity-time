@@ -43,14 +43,16 @@ extension AppModelTests {
         print("PROBE checkpoint: failures=\(repo.failures) lastError after pause=\(model.lastError ?? "nil")")
     }
     func testProbeNotionNotSetUp() async throws {
-        let store = try SwiftDataStore(container: SwiftDataStore.makeInMemoryContainer())
-        let a = try store.createActivity(named: ActivityName("A"), createdAt: .now)
-        let c = DeliveryCoordinator(repository: store, notes: OKNotes(), notion: NotionAPIClient(), notesTarget: { NotesTarget(noteName: "x") }, notionConfiguration: { NotionConfiguration(dataSourceID: "") })
-        for i in 1...20 {
-            try store.saveCompleted(CompletedSession(id: UUID(), activityID: a.id, titleSnapshot: "A", mode: .stopwatch, duration: .seconds(60), completedAt: .now, deliveryState: .pending))
-            _ = await c.deliverAllPending()
+        for trial in 1...8 {
+            let store = try SwiftDataStore(container: SwiftDataStore.makeInMemoryContainer())
+            let a = try store.createActivity(named: ActivityName("A"), createdAt: .now)
+            let c = DeliveryCoordinator(repository: store, notes: OKNotes(), notion: NotionAPIClient(), notesTarget: { NotesTarget(noteName: "x") }, notionConfiguration: { NotionConfiguration(dataSourceID: "") })
+            for _ in 1...20 {
+                try store.saveCompleted(CompletedSession(id: UUID(), activityID: a.id, titleSnapshot: "A", mode: .stopwatch, duration: .seconds(60), completedAt: .now, deliveryState: .pending))
+                _ = await c.deliverAllPending()
+            }
             let r = try store.deliveryRecords(for: store.completedSessions()).filter { $0.destination == .notion }
-            print("PROBE notion: sessions=\(i) failed=\(r.filter { $0.phase == .failed }.count) pending=\(r.filter { $0.phase == .pending }.count)")
+            print("PROBE notion trial \(trial): 20 sessions, failed=\(r.filter { $0.phase == .failed }.count) pending=\(r.filter { $0.phase == .pending }.count)")
         }
     }
     func testProbeInitialTimerDisplay() throws {

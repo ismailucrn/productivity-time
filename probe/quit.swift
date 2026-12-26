@@ -7,4 +7,4 @@ let out = CommandLine.arguments[1]
         Task { let h = FileHandle(forWritingAtPath: out)!; h.seekToEndOfFile(); h.write(Data("task ran\n".utf8)) }
     }
 }
-let d = D(); NSApplication.shared.delegate = d; NSApp.setActivationPolicy(.accessory); NSApp.run()
+@main struct M { @MainActor static func main() { let d = D(); NSApplication.shared.delegate = d; NSApp.setActivationPolicy(.accessory); withExtendedLifetime(d) { NSApp.run() } } }
