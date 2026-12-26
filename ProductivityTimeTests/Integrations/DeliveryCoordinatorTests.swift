@@ -69,7 +69,7 @@ final class DeliveryCoordinatorTests: XCTestCase {
     }
 
     func testDeliveryStopsAfterTheFirstJobWhenTheDestinationIsNotConfigured() async {
-        let sessions = [makeSession(), makeSession()]
+        let sessions = [makeSession(), makeSession(id: UUID())]
         let jobs = sessions.map {
             DestinationDelivery(sessionID: $0.id, destination: .appleNotes, phase: .pending, errorCategory: nil, retryNotBefore: nil)
         }
@@ -258,9 +258,9 @@ final class DeliveryCoordinatorTests: XCTestCase {
         CoordinatorRepository(sessions: [makeSession()], jobs: jobs, failure: failure)
     }
 
-    private func makeSession() -> CompletedSession {
+    private func makeSession(id: UUID = UUID(uuidString: "A0B1C2D3-E4F5-4678-9ABC-DEF012345678")!) -> CompletedSession {
         CompletedSession(
-            id: UUID(uuidString: "A0B1C2D3-E4F5-4678-9ABC-DEF012345678")!,
+            id: id,
             activityID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
             titleSnapshot: "Writing",
             mode: .timer,
