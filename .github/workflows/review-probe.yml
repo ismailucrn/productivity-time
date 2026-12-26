@@ -1,0 +1,36 @@
+name: Review probe (temporary)
+on:
+  push:
+    branches: [claude/project-thread-x7mh66]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      ARGS: -project ProductivityTime.xcodeproj -scheme ProductivityTime -destination platform=macOS,arch=arm64
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 0, fetch-tags: true }
+      - name: Quit probe
+        run: |
+          swiftc -swift-version 5 probe/quit.swift -o /tmp/quitprobe
+          for i in 1 2 3; do /tmp/quitprobe /tmp/quit.txt; echo "PROBE exit: $(tr '\n' ' ' < /tmp/quit.txt)"; done
+      - name: Write a v1.0.0 store
+        run: |
+          mkdir -p /tmp/probe-store
+          git worktree add /tmp/old v1.0.0
+          (printf 'import SwiftData\n'; cat /tmp/old/ProductivityTimeTests/App/AppModelTests.swift probe/OldStore.swift) > /tmp/x && mv /tmp/x /tmp/old/ProductivityTimeTests/App/AppModelTests.swift
+          cd /tmp/old && set -o pipefail && xcodebuild $ARGS -derivedDataPath /tmp/dd-old test -only-testing:ProductivityTimeTests/AppModelTests/testProbeWriteOldStore 2>&1 | grep -E "PROBE|error:|TEST"
+      - name: Unit probes
+        if: ${{ !cancelled() }}
+        run: |
+          (printf 'import SwiftData\n'; cat ProductivityTimeTests/App/AppModelTests.swift; grep -v '^import\|^@testable' probe/ProbeTests.swift) > /tmp/x && cp /tmp/x ProductivityTimeTests/App/AppModelTests.swift
+          set -o pipefail; xcodebuild $ARGS -derivedDataPath .build/dd test -only-testing:ProductivityTimeTests/AppModelTests 2>&1 | grep -E "PROBE|error:|TEST|Executed"
+      - name: Package release and launch
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout -- ProductivityTimeTests
+          set -o pipefail; bash scripts/package-macos.sh 2>&1 | grep -E "warning: |error:|Created|Architectures|Signature|BUILD" | tail -30
+          open dist/ProductivityTime.app; sleep 8; pgrep -lx ProductivityTime && echo "PROBE release app running"; ls ~/Library/DiagnosticReports 2>/dev/null
