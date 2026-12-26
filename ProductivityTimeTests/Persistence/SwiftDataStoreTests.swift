@@ -57,6 +57,39 @@ final class SwiftDataStoreTests: XCTestCase {
         XCTAssertEqual(try reloadedStore.activities().map(\.isPinned), [true, false, false])
     }
 
+    func testActivitiesGetDifferentColorsThatSurvivePinningAndDeletion() throws {
+        let first = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
+        let second = try store.createActivity(named: ActivityName("Writing"), createdAt: Date(timeIntervalSince1970: 200))
+        let third = try store.createActivity(named: ActivityName("Planning"), createdAt: Date(timeIntervalSince1970: 300))
+        XCTAssertEqual([first, second, third].map(\.colorIndex), [0, 1, 2])
+
+        try store.setActivityPinned(third.id, isPinned: true)
+        try store.deleteActivity(first.id)
+
+        let restartedStore = try SwiftDataStore(container: container)
+        XCTAssertEqual(try restartedStore.activities().map(\.colorIndex), [2, 1])
+        let replacement = try restartedStore.createActivity(named: ActivityName("Design"), createdAt: Date(timeIntervalSince1970: 400))
+        XCTAssertEqual(replacement.colorIndex, 0)
+    }
+
+    func testActivitiesStoredBeforeColorsReceiveAPersistentColor() throws {
+        let legacyContext = ModelContext(container)
+        legacyContext.insert(ActivityRecord(id: UUID(), name: "Reading", createdAt: Date(timeIntervalSince1970: 100)))
+        legacyContext.insert(ActivityRecord(id: UUID(), name: "Writing", createdAt: Date(timeIntervalSince1970: 200)))
+        try legacyContext.save()
+
+        XCTAssertEqual(try store.activities().map(\.colorIndex), [0, 1])
+
+        let stored = try ModelContext(container).fetch(FetchDescriptor<ActivityRecord>())
+        XCTAssertEqual(Set(stored.map(\.colorIndex)), [0, 1])
+    }
+
+    func testColorsRepeatOnlyAfterAllAreUsed() {
+        XCTAssertEqual(ActivityColorAssignment.nextIndex(used: []), 0)
+        XCTAssertEqual(ActivityColorAssignment.nextIndex(used: [0, 2]), 1)
+        XCTAssertEqual(ActivityColorAssignment.nextIndex(used: Array(0..<ActivityColorAssignment.colorCount) + [0]), 1)
+    }
+
     func testDeletingActivityWithActiveSnapshotIsRejected() throws {
         let activity = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
         try store.saveActive(makeSnapshot(activity: activity))
@@ -186,6 +219,40 @@ final class SwiftDataStoreTests: XCTestCase {
         XCTAssertEqual(restored.configuredDuration, .seconds(60))
         XCTAssertEqual(restored.duration, .seconds(25))
         XCTAssertEqual(restored.state, .paused)
+    }
+
+    func testSingleSessionLookupMatchesTheHistory() throws {
+        let activity = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
+        let session = makeSession(activity: activity)
+        try store.saveCompleted(session)
+        try store.saveCompleted(makeSession(activity: activity))
+        _ = try store.claimDelivery(sessionID: session.id, destination: .notion, at: .now)
+
+        XCTAssertEqual(try store.completedSession(session.id), try store.completedSessions().first { $0.id == session.id })
+        XCTAssertNil(try store.completedSession(UUID()))
+        XCTAssertEqual(
+            Set(try store.deliveryRecords(for: [session]).map(\.phase)),
+            [.pending, .delivering]
+        )
+        XCTAssertEqual(try store.deliveryRecords(for: [session]).count, 2)
+    }
+
+    // Reading the history once ran several queries for each session, which froze the app for
+    // seconds with 100 of them. The limit is generous, because the machine can be slow.
+    func testLargeHistoryLoadsQuickly() throws {
+        let activity = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
+        let sessions = (0..<400).map { _ in makeSession(activity: activity) }
+        try sessions.forEach(store.saveCompleted)
+        let freshStore = try SwiftDataStore(container: container)
+
+        let elapsed = try ContinuousClock().measure {
+            let history = try freshStore.completedSessions()
+            XCTAssertEqual(history.count, 400)
+            XCTAssertEqual(try freshStore.deliveryRecords(for: history).count, 800)
+        }
+
+        print("Loaded 400 sessions in \(elapsed)")
+        XCTAssertLessThan(elapsed, .seconds(1.5))
     }
 
     func testLoadingPausedSnapshotDoesNotCountClosedProcessTime() throws {

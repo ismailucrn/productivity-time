@@ -151,14 +151,187 @@ final class AppModelTests: XCTestCase {
     func testCounterRefreshDoesNotWritePersistence() throws {
         let repository = InMemorySessionRepository()
         let scheduler = TestRefreshScheduler()
-        let model = AppModel(repository: repository, clock: TestClock(date: Date(timeIntervalSince1970: 1_000)), refreshScheduler: scheduler)
+        let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
+        let model = AppModel(repository: repository, clock: clock, refreshScheduler: scheduler)
         let activity = try model.createActivity(named: "Writing")
         try model.startStopwatch(for: activity.id)
+        clock.advance(by: .seconds(5))
 
         scheduler.fireActiveRepeatingTasks()
 
         XCTAssertTrue(repository.savedCompletedSessions.isEmpty)
+        XCTAssertEqual(repository.savedActiveSnapshot?.duration, .zero)
+    }
+
+    func testRunningSessionIsStoredForRecoveryAfterACrash() throws {
+        let repository = InMemorySessionRepository()
+        let scheduler = TestRefreshScheduler()
+        let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
+        let model = AppModel(repository: repository, clock: clock, refreshScheduler: scheduler)
+        let activity = try model.createActivity(named: "Writing")
+        model.setCounterVisible(false)
+        try model.startStopwatch(for: activity.id)
+        clock.advance(by: .seconds(15))
+
+        scheduler.fireActiveCheckpoints()
+
+        // A new model on the same store stands for the launch after the crash.
+        let relaunched = AppModel(repository: repository, clock: clock, refreshScheduler: TestRefreshScheduler())
+        try relaunched.loadPersistedState()
+        XCTAssertEqual(relaunched.restorableSession?.duration, .seconds(15))
+        XCTAssertEqual(relaunched.restorableSession?.state, .paused)
+
+        try model.pause()
+        XCTAssertFalse(scheduler.hasActiveCheckpoints)
+        try model.resume()
+        XCTAssertTrue(scheduler.hasActiveCheckpoints)
+        try model.reset()
+        XCTAssertFalse(scheduler.hasActiveCheckpoints)
         XCTAssertNil(repository.savedActiveSnapshot)
+    }
+
+    func testEndingASessionInAnyWayRemovesItsStoredCopy() throws {
+        let repository = InMemorySessionRepository()
+        let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
+        let model = AppModel(repository: repository, clock: clock, refreshScheduler: TestRefreshScheduler())
+        let activity = try model.createActivity(named: "Writing")
+
+        try model.startStopwatch(for: activity.id)
+        try model.reset()
+        XCTAssertNil(repository.savedActiveSnapshot)
+
+        try model.startTimer(for: activity.id, duration: .seconds(60))
+        try model.cancel()
+        XCTAssertNil(repository.savedActiveSnapshot)
+
+        try model.startTimer(for: activity.id, duration: .seconds(60))
+        XCTAssertNotNil(repository.savedActiveSnapshot)
+        clock.advance(by: .seconds(60))
+        try model.completeTimerIfDueForTesting()
+        XCTAssertNil(repository.savedActiveSnapshot)
+        XCTAssertEqual(repository.savedCompletedSessions.count, 1)
+    }
+
+    func testQuittingBeforeAnsweringKeepsTheRestorableSession() throws {
+        let repository = InMemorySessionRepository()
+        try repository.saveActive(ActiveSessionSnapshot(id: UUID(), activityID: UUID(), titleSnapshot: "Writing", mode: .stopwatch, configuredDuration: nil, duration: .seconds(25), state: .paused))
+        let model = AppModel(repository: repository, clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler())
+        try model.loadPersistedState()
+
+        try model.snapshotForGracefulQuit()
+
+        XCTAssertNotNil(repository.savedActiveSnapshot)
+    }
+
+    func testErrorsNameTheProblemAndGoAwayAfterTheNextSuccess() throws {
+        let store = try SwiftDataStore(container: SwiftDataStore.makeInMemoryContainer())
+        let model = AppModel(repository: store, clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler())
+        _ = try model.createActivity(named: "Writing")
+        XCTAssertThrowsError(try model.createActivity(named: "writing")) { model.record($0) }
+        XCTAssertEqual(model.lastError, "An activity with this name already exists.")
+
+        _ = try model.createActivity(named: "Reading")
+
+        XCTAssertNil(model.lastError)
+    }
+
+    func testFailureToStoreTheRunningSessionStaysOnScreen() throws {
+        let repository = InMemorySessionRepository()
+        let model = AppModel(repository: repository, clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler())
+        let activity = try model.createActivity(named: "Writing")
+        repository.shouldFailSavingActiveSession = true
+
+        try model.startStopwatch(for: activity.id)
+        XCTAssertNotNil(model.lastError)
+        try model.pause()
+        XCTAssertNotNil(model.lastError)
+
+        repository.shouldFailSavingActiveSession = false
+        try model.resume()
+        XCTAssertNil(model.lastError)
+    }
+
+    func testQuittingWaitsUntilTheTimerNotificationIsCancelled() async throws {
+        let notifications = RecordingNotificationScheduler()
+        let model = AppModel(repository: InMemorySessionRepository(), clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler(), notificationScheduler: notifications)
+        let lifecycle = AppLifecycleController()
+        try lifecycle.start(model: model)
+        let activity = try model.createActivity(named: "Writing")
+        try model.startTimer(for: activity.id, duration: .seconds(60))
+        let scheduled = await notifications.waitForRequestCount(1)
+        XCTAssertTrue(scheduled)
+        await model.finishNotificationChanges()
+
+        try lifecycle.snapshotForTermination(model: model)
+        XCTAssertTrue(model.hasNotificationChangesInProgress)
+        await model.finishNotificationChanges()
+
+        XCTAssertFalse(model.hasNotificationChangesInProgress)
+        let removed = await notifications.removed
+        let requests = await notifications.requests
+        XCTAssertEqual(removed, requests.map(\.identifier))
+    }
+
+    func testAnUnansweredPermissionRequestDoesNotBlockQuitting() async throws {
+        let model = AppModel(repository: InMemorySessionRepository(), clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler(), notificationScheduler: UnansweredNotificationScheduler())
+        let activity = try model.createActivity(named: "Writing")
+        try model.startTimer(for: activity.id, duration: .seconds(60))
+        let clock = ContinuousClock()
+        let start = clock.now
+
+        await model.finishNotificationChanges(within: .milliseconds(50))
+
+        XCTAssertTrue(model.hasNotificationChangesInProgress)
+        XCTAssertLessThan(start.duration(to: clock.now), .seconds(2))
+    }
+
+    func testRelaunchAfterACrashCancelsTheNotificationOfTheStoredTimer() async throws {
+        let repository = InMemorySessionRepository()
+        let id = UUID()
+        try repository.saveActive(ActiveSessionSnapshot(id: id, activityID: UUID(), titleSnapshot: "Writing", mode: .timer, configuredDuration: .seconds(60), duration: .seconds(25), state: .paused))
+        let notifications = RecordingNotificationScheduler()
+        let model = AppModel(repository: repository, clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler(), notificationScheduler: notifications)
+
+        try model.loadPersistedState()
+        await model.finishNotificationChanges()
+
+        let removed = await notifications.removed
+        XCTAssertEqual(removed, [id.uuidString])
+    }
+
+    func testCountdownRoundsUpAndStopwatchDoesNot() throws {
+        XCTAssertEqual(AppModel.shownDuration(.milliseconds(1_499_999), countsDown: true), .seconds(1_500))
+        XCTAssertEqual(AppModel.shownDuration(.seconds(1_499), countsDown: true), .seconds(1_499))
+        XCTAssertEqual(AppModel.shownDuration(.milliseconds(1), countsDown: true), .seconds(1))
+        XCTAssertEqual(AppModel.shownDuration(.zero, countsDown: true), .zero)
+        XCTAssertEqual(AppModel.shownDuration(.milliseconds(3_700), countsDown: false), .milliseconds(3_700))
+
+        let model = AppModel(repository: InMemorySessionRepository(), clock: ContinuousMonotonicClock(), refreshScheduler: TestRefreshScheduler(), notificationScheduler: RecordingNotificationScheduler())
+        let activity = try model.createActivity(named: "Writing")
+        try model.startTimer(for: activity.id, duration: .seconds(1_500))
+        XCTAssertEqual(SessionPresentation.largeClockText(for: model.displayedDuration), "25:00")
+    }
+
+    func testCounterRefreshIsTimedToTheNextWholeSecond() {
+        XCTAssertEqual(AppModel.timeToNextSecond(of: .milliseconds(3_700), countsDown: false), .milliseconds(300))
+        XCTAssertEqual(AppModel.timeToNextSecond(of: .milliseconds(3_700), countsDown: true), .milliseconds(700))
+        XCTAssertEqual(AppModel.timeToNextSecond(of: .seconds(3), countsDown: false), .seconds(1))
+    }
+
+    func testRepeatingScheduleDoesNotDrift() async throws {
+        let clock = ContinuousClock()
+        let start = clock.now
+        var runs = 0
+        let task = TaskRefreshScheduler().scheduleRepeating(after: .milliseconds(50), every: .milliseconds(50)) {
+            runs += 1
+            // Slow work must not push the later runs back.
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        defer { task.cancel() }
+        while runs < 20, start.duration(to: clock.now) < .seconds(10) { try await Task.sleep(for: .milliseconds(2)) }
+
+        XCTAssertGreaterThanOrEqual(runs, 20)
+        XCTAssertLessThan(start.duration(to: clock.now), .milliseconds(1_250))
     }
 
     func testLifecycleRecoversInterruptedDeliveriesOnlyOnceAtLaunch() throws {
@@ -206,7 +379,8 @@ final class AppModelTests: XCTestCase {
 
         XCTAssertEqual(model.activeSession?.state, .running)
         XCTAssertEqual(model.displayedDuration, .seconds(25))
-        XCTAssertNil(repository.savedActiveSnapshot)
+        XCTAssertNil(model.restorableSession)
+        XCTAssertEqual(repository.savedActiveSnapshot?.id, snapshot.id)
     }
 
     func testDiscardingRestoredSessionCreatesNoCompletedSession() throws {
@@ -466,7 +640,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(notificationOperations, 0)
     }
 
-    func testTimerCancelAndNaturalCompletionRemoveItsNotificationButStopwatchNeverSchedulesOne() async throws {
+    func testTimerCancelRemovesItsNotificationButNaturalCompletionKeepsIt() async throws {
         let repository = InMemorySessionRepository()
         let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
         let notifications = RecordingNotificationScheduler()
@@ -498,15 +672,11 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(secondTimerRequestScheduled)
         let secondTimerRequests = await notifications.requests
         XCTAssertEqual(secondTimerRequests.count, 2)
-        let secondIdentifier = try XCTUnwrap(secondTimerRequests.last?.identifier)
         clock.advance(by: .seconds(60))
         try model.completeTimerIfDueForTesting()
-        let completionRemovalCompleted = await notifications.waitForRemovalCount(cancellationRemovalCount + 1)
-        XCTAssertTrue(completionRemovalCompleted)
+        try await Task.sleep(for: .milliseconds(100))
         let removed = await notifications.removed
-        let completionRemovals = Array(removed.dropFirst(cancellationRemovalCount))
-        XCTAssertFalse(completionRemovals.isEmpty)
-        XCTAssertTrue(completionRemovals.allSatisfy { $0 == secondIdentifier })
+        XCTAssertEqual(removed.count, cancellationRemovalCount)
     }
 
     func testDeniedTimerNotificationAuthorizationLeavesTimerRunningAndReportsSanitizedError() async throws {
@@ -550,6 +720,7 @@ private final class InMemorySessionRepository: SessionRepository {
     private(set) var jobs: [DestinationDelivery] = []
     var shouldFailSavingCompletedSession = false
     var shouldFailLoadingCompletedSessions = false
+    var shouldFailSavingActiveSession = false
 
     func createActivity(named name: ActivityName, createdAt: Date) throws -> Activity {
         let activity = Activity(id: UUID(), name: name, createdAt: createdAt, isPinned: false)
@@ -612,7 +783,10 @@ private final class InMemorySessionRepository: SessionRepository {
     func retryDelivery(sessionID: UUID, destination: DeliveryDestination) throws {}
     func recoverInterruptedDeliveries() throws { recoveryCallCount += 1 }
     func updateDeliveryState(sessionID: UUID, to state: DeliveryState) throws { fatalError("unused") }
-    func saveActive(_ snapshot: ActiveSessionSnapshot?) throws { activeSnapshot = snapshot }
+    func saveActive(_ snapshot: ActiveSessionSnapshot?) throws {
+        guard !shouldFailSavingActiveSession else { throw TestRepositoryError.persistenceFailed }
+        activeSnapshot = snapshot
+    }
     func loadActive() throws -> ActiveSessionSnapshot? { activeSnapshot }
 }
 
@@ -622,11 +796,19 @@ private enum TestRepositoryError: Error { case persistenceFailed }
 private final class TestRefreshScheduler: RefreshScheduling {
     private var repeatingTasks: [(Duration, TestRefreshTask)] = []
     private var deadlineTasks: [(Duration, TestRefreshTask)] = []
+    private var checkpointTasks: [TestRefreshTask] = []
+    var hasActiveCheckpoints: Bool { checkpointTasks.contains { !$0.isCancelled } }
 
     var activeRepeatingIntervals: [Duration] { repeatingTasks.filter { !$0.1.isCancelled }.map(\.0) }
     var activeDeadlineDurations: [Duration] { deadlineTasks.filter { !$0.1.isCancelled }.map(\.0) }
 
-    func scheduleRepeating(every interval: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask {
+    func scheduleCheckpoints(every interval: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask {
+        let task = TestRefreshTask(action: action)
+        checkpointTasks.append(task)
+        return task
+    }
+
+    func scheduleRepeating(after first: Duration, every interval: Duration, action: @escaping @MainActor () -> Void) -> any RefreshTask {
         let task = TestRefreshTask(action: action)
         repeatingTasks.append((interval, task))
         return task
@@ -640,6 +822,10 @@ private final class TestRefreshScheduler: RefreshScheduling {
 
     func fireActiveRepeatingTasks() {
         repeatingTasks.filter { !$0.1.isCancelled }.forEach { $0.1.fire() }
+    }
+
+    func fireActiveCheckpoints() {
+        checkpointTasks.filter { !$0.isCancelled }.forEach { $0.fire() }
     }
 
     func fireActiveDeadlineTasks() {
@@ -680,6 +866,13 @@ private final class RecordingDeliveryCoordinator: DeliveryCoordinating {
         }
         return deliverAllCallCountSynchronously >= count
     }
+}
+
+private struct UnansweredNotificationScheduler: NotificationScheduling {
+    func authorizationState() async -> NotificationAuthorizationState { .notDetermined }
+    func requestAuthorization() async throws -> Bool { try await Task.sleep(for: .seconds(5)); return false }
+    func schedule(identifier: String, at deadline: Date, title: String) async throws {}
+    func remove(identifier: String) async {}
 }
 
 private actor RecordingNotificationScheduler: NotificationScheduling {

@@ -10,13 +10,22 @@ protocol DeliveryCoordinating: AnyObject {
 @MainActor final class DeliveryCoordinator {
     private let repository: any SessionRepository; private let notes: any NotesSessionSink; private let notion: any NotionSessionSink
     private let notesTarget: () -> NotesTarget; private let notionConfiguration: () -> NotionConfiguration; private let now: @Sendable () -> Date
+    private let isNotionSetUp: () -> Bool
     private var inFlight = Set<String>()
-    init(repository: any SessionRepository, notes: any NotesSessionSink, notion: any NotionSessionSink, notesTarget: @escaping () -> NotesTarget, notionConfiguration: @escaping () -> NotionConfiguration, now: @escaping @Sendable () -> Date = Date.init) { self.repository = repository; self.notes = notes; self.notion = notion; self.notesTarget = notesTarget; self.notionConfiguration = notionConfiguration; self.now = now }
+    init(repository: any SessionRepository, notes: any NotesSessionSink, notion: any NotionSessionSink, notesTarget: @escaping () -> NotesTarget, notionConfiguration: @escaping () -> NotionConfiguration, isNotionSetUp: @escaping () -> Bool = { true }, now: @escaping @Sendable () -> Date = Date.init) { self.repository = repository; self.notes = notes; self.notion = notion; self.notesTarget = notesTarget; self.notionConfiguration = notionConfiguration; self.isNotionSetUp = isNotionSetUp; self.now = now }
     func deliverPending(destination: DeliveryDestination) async -> [DeliveryAttemptResult] {
+        // Sessions wait as pending until Notion is set up, because trying them would mark them failed.
+        if destination == .notion, !isNotionSetUp() { return [] }
         let jobs: [DestinationDelivery]
         do { jobs = try repository.pendingDeliveryRecords(for: destination, at: now()) }
         catch { return [failed(sessionID: nil, destination: destination, category: .pendingFetch)] }
-        var results = [DeliveryAttemptResult](); for job in jobs { results.append(await deliver(sessionID: job.sessionID, destination: destination)) }; return results
+        var results = [DeliveryAttemptResult](); for job in jobs {
+            let result = await deliver(sessionID: job.sessionID, destination: destination)
+            results.append(result)
+            // The other jobs would fail the same way, as when the data source does not exist.
+            if result.outcome == .failed(DeliveryError.configuration.category) { break }
+        }
+        return results
     }
     func deliverAllPending() async -> [DeliveryAttemptResult] { await deliverPending(destination: .appleNotes) + deliverPending(destination: .notion) }
     func retry(sessionID: UUID, destination: DeliveryDestination) async -> DeliveryAttemptResult {
@@ -42,7 +51,7 @@ protocol DeliveryCoordinating: AnyObject {
 
         let session: CompletedSession
         do {
-            guard let value = try repository.completedSessions().first(where: { $0.id == sessionID }) else {
+            guard let value = try repository.completedSession(sessionID) else {
                 return await markClaimFailed(sessionID: sessionID, destination: destination, category: DeliveryAttemptFailureCategory.sessionLoad.rawValue, retryNotBefore: nil)
             }
             session = value

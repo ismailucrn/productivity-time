@@ -68,6 +68,26 @@ final class DeliveryCoordinatorTests: XCTestCase {
         XCTAssertEqual(notionPhase, .failed)
     }
 
+    func testDeliveryStopsAfterTheFirstJobWhenTheDestinationIsNotConfigured() async {
+        let sessions = [makeSession(), makeSession(id: UUID())]
+        let jobs = sessions.map {
+            DestinationDelivery(sessionID: $0.id, destination: .appleNotes, phase: .pending, errorCategory: nil, retryNotBefore: nil)
+        }
+        let repository = CoordinatorRepository(sessions: sessions, jobs: jobs)
+        let coordinator = DeliveryCoordinator(
+            repository: repository,
+            notes: AppleNotesAdapter(),
+            notion: NotionAPIClient(),
+            notesTarget: { NotesTarget(noteName: "") },
+            notionConfiguration: { NotionConfiguration(dataSourceID: "") }
+        )
+
+        let results = await coordinator.deliverPending(destination: .appleNotes)
+
+        XCTAssertEqual(results.map(\.outcome), [.failed("configuration")])
+        XCTAssertEqual(repository.phase(for: sessions[1].id, destination: .appleNotes), .pending)
+    }
+
     // Would fail if awaiting an external sink released the main actor without a
     // per-job in-flight guard, allowing duplicate external writes.
     func testConcurrentDeliveryOfTheSameJobUsesOneExternalWriteAndOneTerminalMark() async {
@@ -238,9 +258,9 @@ final class DeliveryCoordinatorTests: XCTestCase {
         CoordinatorRepository(sessions: [makeSession()], jobs: jobs, failure: failure)
     }
 
-    private func makeSession() -> CompletedSession {
+    private func makeSession(id: UUID = UUID(uuidString: "A0B1C2D3-E4F5-4678-9ABC-DEF012345678")!) -> CompletedSession {
         CompletedSession(
-            id: UUID(uuidString: "A0B1C2D3-E4F5-4678-9ABC-DEF012345678")!,
+            id: id,
             activityID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
             titleSnapshot: "Writing",
             mode: .timer,

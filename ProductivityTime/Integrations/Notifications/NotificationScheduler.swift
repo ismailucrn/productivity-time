@@ -23,7 +23,23 @@ struct SystemNotificationCenterClient: NotificationCenterClient, @unchecked Send
 
     func requestAuthorization() async throws -> Bool { try await center.requestAuthorization(options: [.alert, .sound]) }
     func add(_ request: TimerNotificationRequest) async throws { let content = UNMutableNotificationContent(); content.title = request.title; content.body = "Timer completed"; content.sound = .default; let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, request.deadline.timeIntervalSinceNow), repeats: false); try await center.add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: trigger)) }
-    func remove(identifiers: [String]) async { center.removePendingNotificationRequests(withIdentifiers: identifiers) }
+    func remove(identifiers: [String]) async {
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        // The removal has no completion of its own. This answer comes after it, so the app can quit safely.
+        _ = await center.pendingNotificationRequests()
+    }
+}
+/// Shows the notification of a finished timer while the app is in front too. macOS hides it otherwise.
+final class ForegroundNotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
+    static let options: UNNotificationPresentationOptions = [.banner, .list, .sound]
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler(Self.options)
+    }
 }
 struct UserNotificationScheduler: NotificationScheduling, @unchecked Sendable {
     private let center: any NotificationCenterClient

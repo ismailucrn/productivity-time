@@ -4,6 +4,7 @@ import SwiftData
 @MainActor
 final class SwiftDataStore: SessionRepository {
     private let context: ModelContext
+    private var didMigrateLegacyDeliveryRecords = false
 
     init(container: ModelContainer) throws {
         context = ModelContext(container)
@@ -27,7 +28,8 @@ final class SwiftDataStore: SessionRepository {
             throw SessionRepositoryError.activityNameConflict
         }
 
-        let record = ActivityRecord(id: UUID(), name: name.value, createdAt: createdAt)
+        let colorIndex = ActivityColorAssignment.nextIndex(used: try coloredActivityRecords().compactMap(\.colorIndex))
+        let record = ActivityRecord(id: UUID(), name: name.value, createdAt: createdAt, colorIndex: colorIndex)
         context.insert(record)
         try context.save()
         return record.activity
@@ -65,9 +67,25 @@ final class SwiftDataStore: SessionRepository {
     }
 
     func activities() throws -> [Activity] {
+        let records = try coloredActivityRecords()
+        return (records.filter { $0.isPinned ?? false } + records.filter { !($0.isPinned ?? false) }).map(\.activity)
+    }
+
+    /// Stores created before activity colors have none. Saving the assigned color keeps it
+    /// stable when other activities are pinned or deleted.
+    private func coloredActivityRecords() throws -> [ActivityRecord] {
         let descriptor = FetchDescriptor<ActivityRecord>(sortBy: [SortDescriptor(\.createdAt), SortDescriptor(\.id)])
         let records = try context.fetch(descriptor)
-        return (records.filter { $0.isPinned ?? false } + records.filter { !($0.isPinned ?? false) }).map(\.activity)
+        var used = records.compactMap(\.colorIndex)
+        let uncolored = records.filter { $0.colorIndex == nil }
+        guard !uncolored.isEmpty else { return records }
+        for record in uncolored {
+            let index = ActivityColorAssignment.nextIndex(used: used)
+            record.colorIndex = index
+            used.append(index)
+        }
+        try context.save()
+        return records
     }
 
     func saveCompleted(_ session: CompletedSession) throws {
@@ -96,20 +114,33 @@ final class SwiftDataStore: SessionRepository {
     func completedSessions() throws -> [CompletedSession] {
         let descriptor = FetchDescriptor<SessionRecord>(sortBy: [SortDescriptor(\.completedAt, order: .reverse)])
         try migrateLegacyDeliveryRecordsIfNeeded()
+        let deliveries = try destinationRecordsBySession()
         return try context.fetch(descriptor).map { record in
-            try completedSession(for: record)
+            record.session(deliveryState: aggregateDeliveryState(of: deliveries[record.id] ?? []))
         }
+    }
+
+    func completedSession(_ id: UUID) throws -> CompletedSession? {
+        try migrateLegacyDeliveryRecordsIfNeeded()
+        var descriptor = FetchDescriptor<SessionRecord>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        return try context.fetch(descriptor).first.map(completedSession(for:))
+    }
+
+    func deliveryRecords(for sessions: [CompletedSession]) throws -> [DestinationDelivery] {
+        try migrateLegacyDeliveryRecordsIfNeeded()
+        let sessionIDs = Set(sessions.map(\.id))
+        return try context.fetch(FetchDescriptor<DestinationDeliveryRecord>())
+            .filter { sessionIDs.contains($0.sessionID) }
+            .map(\.delivery)
     }
 
     func pendingDeliverySessions() throws -> [CompletedSession] {
         try migrateLegacyDeliveryRecordsIfNeeded()
-        let descriptor = FetchDescriptor<SessionRecord>(sortBy: [SortDescriptor(\.completedAt, order: .reverse)])
-        return try context.fetch(descriptor).compactMap { record in
-            switch try aggregateDeliveryState(for: record.id) {
-            case .pending, .failed:
-                return try completedSession(for: record)
-            case .delivering, .delivered:
-                return nil
+        return try completedSessions().filter { session in
+            switch session.deliveryState {
+            case .pending, .failed: true
+            case .delivering, .delivered: false
             }
         }
     }
@@ -199,9 +230,15 @@ final class SwiftDataStore: SessionRepository {
 
     func saveActive(_ snapshot: ActiveSessionSnapshot?) throws {
         let records = try context.fetch(FetchDescriptor<ActiveSessionRecord>())
-        records.forEach(context.delete)
         if let snapshot {
-            context.insert(ActiveSessionRecord(snapshot: snapshot))
+            if let record = records.first {
+                record.update(from: snapshot)
+            } else {
+                context.insert(ActiveSessionRecord(snapshot: snapshot))
+            }
+        } else {
+            guard !records.isEmpty else { return }
+            records.forEach(context.delete)
         }
         try context.save()
     }
@@ -263,7 +300,10 @@ final class SwiftDataStore: SessionRepository {
     }
 
     private func aggregateDeliveryState(for sessionID: UUID) throws -> DeliveryState {
-        let records = try destinationRecords(for: sessionID)
+        aggregateDeliveryState(of: try destinationRecords(for: sessionID))
+    }
+
+    private func aggregateDeliveryState(of records: [DestinationDeliveryRecord]) -> DeliveryState {
         guard records.count == DeliveryDestination.allCases.count else { return .pending }
         if records.allSatisfy({ $0.phase == .delivered }) { return .delivered }
         if records.contains(where: { $0.phase == .delivering }) { return .delivering }
@@ -299,11 +339,18 @@ final class SwiftDataStore: SessionRepository {
         }
     }
 
+    private func destinationRecordsBySession() throws -> [UUID: [DestinationDeliveryRecord]] {
+        Dictionary(grouping: try context.fetch(FetchDescriptor<DestinationDeliveryRecord>()), by: \.sessionID)
+    }
+
+    /// Runs once for each store, because every session saved since then gets its records with it.
     private func migrateLegacyDeliveryRecordsIfNeeded() throws {
+        guard !didMigrateLegacyDeliveryRecords else { return }
         let sessions = try context.fetch(FetchDescriptor<SessionRecord>())
+        let deliveries = try destinationRecordsBySession()
         var didCreateRecords = false
         for session in sessions {
-            let existingDestinations = Set(try destinationRecords(for: session.id).map(\.destination))
+            let existingDestinations = Set((deliveries[session.id] ?? []).map(\.destination))
             for destination in DeliveryDestination.allCases where !existingDestinations.contains(destination) {
                 // The legacy aggregate represented the original Apple Notes outbox.
                 // A migration preserves it there and starts Notion pending, avoiding
@@ -316,6 +363,7 @@ final class SwiftDataStore: SessionRepository {
             }
         }
         if didCreateRecords { try context.save() }
+        didMigrateLegacyDeliveryRecords = true
     }
 
     private func sanitizedErrorCategory(_ rawValue: String) -> String {
