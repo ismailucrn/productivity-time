@@ -27,6 +27,11 @@ enum UITestAppModelFactory {
             try store.markDeliveryFailed(sessionID: session.id, destination: .notion, errorCategory: "network", retryNotBefore: nil)
         }
 
+        let pausedStopwatch = "paused-stopwatch="
+        if let argument = arguments.first(where: { $0.hasPrefix(pausedStopwatch) }), let seconds = Int(argument.dropFirst(pausedStopwatch.count)) {
+            try addPausedStopwatch(seconds: seconds, to: store)
+        }
+
         if arguments.contains("summary-week") { try addSessionsThisWeek(to: store) }
 
         let model = AppModel(
@@ -38,6 +43,20 @@ enum UITestAppModelFactory {
         )
         try model.loadPersistedState()
         return model
+    }
+
+    /// A session to resume, given as "paused-stopwatch=<seconds>".
+    private static func addPausedStopwatch(seconds: Int, to store: SwiftDataStore) throws {
+        let activity = try store.createActivity(named: ActivityName("Writing"), createdAt: Date(timeIntervalSince1970: 1_704_067_000))
+        try store.saveActive(ActiveSessionSnapshot(
+            id: sessionID,
+            activityID: activity.id,
+            titleSnapshot: activity.name.value,
+            mode: .stopwatch,
+            configuredDuration: nil,
+            duration: .seconds(seconds),
+            state: .paused
+        ))
     }
 
     /// Sessions on each day of this week up to today, with the same total today whenever it runs.

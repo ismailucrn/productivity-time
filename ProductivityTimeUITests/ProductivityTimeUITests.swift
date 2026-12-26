@@ -294,6 +294,25 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
     }
 
+    func testStopwatchRingsForDesignReview() {
+        for (seconds, waitFor, name) in [(2_000, "33:22", "rings-first-hour"), (3_592, "1:00:03", "rings-full-hour"), (5_300, "1:28:22", "rings-second-hour")] {
+            let app = emptyFixtureApp()
+            app.launchArguments.append("paused-stopwatch=\(seconds)")
+            app.launch()
+            let resume = app.sheets.buttons["Resume"]
+            XCTAssertTrue(resume.waitForExistence(timeout: 5))
+            resume.click()
+            let clock = app.staticTexts["timer.duration.display"]
+            XCTAssertTrue(clock.waitForExistence(timeout: 5))
+            let deadline = Date.now.addingTimeInterval(30)
+            while text(of: clock) != waitFor, Date.now < deadline { Thread.sleep(forTimeInterval: 0.2) }
+            XCTAssertEqual(text(of: clock), waitFor)
+            keepScreenshot(of: app.windows.firstMatch, named: name)
+            app.buttons["timer.discard"].click()
+            app.terminate()
+        }
+    }
+
     private func keepScreenshot(of window: XCUIElement, named name: String) {
         let attachment = XCTAttachment(screenshot: window.screenshot())
         attachment.name = name

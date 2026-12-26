@@ -20,7 +20,7 @@ struct ContentView: View {
             }
         }
         .foregroundStyle(Color(hex: palette.ink))
-        .background { fillBackground.ignoresSafeArea() }
+        .background { background.ignoresSafeArea() }
         .frame(minWidth: 820, minHeight: 560)
         // The palettes are light in both system appearances.
         .preferredColorScheme(.light)
@@ -40,6 +40,16 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
+    private var background: some View {
+        if let session = model.activeSession, session.mode == .stopwatch {
+            StopwatchRingsView(seconds: model.displayedDuration.timeInterval, palette: palette)
+                .id(session.id)
+        } else {
+            fillBackground
+        }
+    }
+
     private var fillBackground: some View {
         GeometryReader { proxy in
             Color(hex: palette.ground)
@@ -56,11 +66,7 @@ struct ContentView: View {
 
     private var fillLevel: Double {
         guard let session = model.activeSession else { return 0 }
-        return TimerPanelPresentation.fillLevel(
-            mode: session.mode,
-            displayed: model.displayedDuration,
-            configured: session.configuredDuration
-        )
+        return TimerPanelPresentation.fillLevel(displayed: model.displayedDuration, configured: session.configuredDuration)
     }
 
     private func perform(_ operation: () throws -> Void) {
