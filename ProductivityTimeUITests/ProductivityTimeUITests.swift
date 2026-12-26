@@ -491,6 +491,60 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(activityRow(named: "Writing", in: app).exists)
     }
 
+    func testHistorySessionCanBeSwipedToDelete() {
+        let app = emptyFixtureApp()
+        app.launchArguments.append("mixed-history")
+        app.launch()
+        app.buttons["history.show"].click()
+        let trash = app.buttons["history.delete.11111111-2222-3333-4444-555555555555"]
+        XCTAssertTrue(trash.waitForExistence(timeout: 5))
+
+        app.descendants(matching: .any)["history.card"].staticTexts["Writing"].swipeLeft()
+        keepScreenshot(of: app.windows.firstMatch, named: "14-history-swipe")
+        app.descendants(matching: .any)["history.card"].buttons["Delete"].click()
+        let confirmation = app.sheets.firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Delete"].click()
+        XCTAssertTrue(trash.waitForNonExistence(timeout: 5))
+    }
+
+    func testVisibleActionsMenuDeletesTheSelectedActivity() {
+        let app = emptyFixtureApp()
+        app.launch()
+        addActivity(named: "Opened by mistake", in: app)
+        let actions = app.descendants(matching: .any)["activity.actions"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 5))
+        keepScreenshot(of: app.windows.firstMatch, named: "15-activity-actions")
+
+        actions.click()
+        let items = app.menuItems.matching(NSPredicate(format: "title == %@", "Delete"))
+        XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 5))
+        (items.allElementsBoundByIndex.first { $0.isHittable } ?? items.firstMatch).click()
+        let confirmation = app.sheets.firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Delete"].click()
+        XCTAssertTrue(activityRow(named: "Opened by mistake", in: app).waitForNonExistence(timeout: 5))
+    }
+
+    /// The window redraws every second during a session, which must not break an open menu.
+    func testContextMenuDeletesAnotherActivityWhileASessionRuns() {
+        let app = emptyFixtureApp()
+        app.launch()
+        addActivity(named: "Other", in: app)
+        addActivity(named: "Running", in: app)
+        app.buttons["timer.primary"].click()
+        XCTAssertTrue(app.buttons["timer.complete"].waitForExistence(timeout: 5))
+
+        let other = activityRow(named: "Other", in: app)
+        let delete = openContextMenuItem("Delete", for: other, in: app)
+        Thread.sleep(forTimeInterval: 3)
+        delete.click()
+        let confirmation = app.sheets.firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Delete"].click()
+        XCTAssertTrue(other.waitForNonExistence(timeout: 5))
+    }
+
     func testPausedSessionOffersRestoreThenDiscardAfterRelaunch() {
         let app = XCUIApplication()
         app.launch()

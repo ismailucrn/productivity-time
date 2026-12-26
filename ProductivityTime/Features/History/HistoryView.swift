@@ -14,14 +14,19 @@ struct HistoryView: View {
                     description: Text("Completed stopwatch and timer sessions will appear here.")
                 )
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(model.completedSessions) { session in
-                            Color.panelControl.frame(height: 1)
-                            row(for: session)
+                // A list, because only its rows can be swiped.
+                List(model.completedSessions) { session in
+                    row(for: session)
+                        .overlay(alignment: .top) { Color.panelControl.frame(height: 1) }
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("Delete", role: .destructive) { sessionPendingDeletion = session }
                         }
-                    }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
                 .scrollIndicators(.never)
                 .accessibilityIdentifier("history.list")
             }

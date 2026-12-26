@@ -26,6 +26,21 @@ struct ActivityDockView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
+            if let activity = model.displayedActivity {
+                Menu {
+                    actions(for: activity)
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .buttonStyle(PillButtonStyle(background: .panelControl, foreground: .white, horizontalPadding: 0))
+                .fixedSize()
+                .help("Pin, rename or delete \(activity.name.value)")
+                .accessibilityLabel("Actions for \(activity.name.value)")
+                .accessibilityIdentifier("activity.actions")
+            }
+
             TextField(
                 "New activity",
                 text: $name,
@@ -96,16 +111,19 @@ struct ActivityDockView: View {
             horizontalPadding: 16,
             fontSize: 15
         ))
-        .contextMenu {
-            Button(activity.isPinned ? "Unpin" : "Pin") { setPinned(activity, isPinned: !activity.isPinned) }
-            Button("Rename") { beginRename(activity) }
-            Button("Delete", role: .destructive) { activityPendingDeletion = activity }
-                .disabled(isActive)
-        }
+        .contextMenu { actions(for: activity) }
         .accessibilityLabel(activity.name.value)
         .accessibilityValue([isActive ? "Active session" : nil, activity.isPinned ? "Pinned" : nil].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(isDisplayed ? .isSelected : [])
         .accessibilityIdentifier("activity.item")
+    }
+
+    @ViewBuilder
+    private func actions(for activity: Activity) -> some View {
+        Button(activity.isPinned ? "Unpin" : "Pin") { setPinned(activity, isPinned: !activity.isPinned) }
+        Button("Rename") { beginRename(activity) }
+        Button("Delete", role: .destructive) { activityPendingDeletion = activity }
+            .disabled(activity.id == model.activeSession?.activityID)
     }
 
     private func addActivity() {
