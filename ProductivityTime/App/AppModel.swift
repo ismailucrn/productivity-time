@@ -383,6 +383,13 @@ final class AppModel: ObservableObject {
         try refreshDeliveryRecords()
     }
 
+    /// Copies that already reached Apple Notes or Notion stay there.
+    func deleteCompletedSession(_ id: UUID) throws {
+        try repository.deleteCompletedSession(id)
+        try refreshHistory()
+        clearError()
+    }
+
     func deliveryRecord(for sessionID: UUID, destination: DeliveryDestination) -> DestinationDelivery? {
         deliveryRecordsBySessionID[sessionID]?[destination]
     }
@@ -552,6 +559,8 @@ final class AppModel: ObservableObject {
             "This activity no longer exists."
         case SessionRepositoryError.activityHasActiveSession:
             "This activity has an active session. End the session before you delete the activity."
+        case SessionRepositoryError.sessionNotFound:
+            "This session no longer exists."
         case ActivityName.ValidationError.empty:
             "Enter a name for the activity."
         case ActivityName.ValidationError.tooLong:
