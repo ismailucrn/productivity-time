@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 
@@ -361,5 +362,136 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(app.sheets.buttons["Discard"].exists)
         app.sheets.buttons["Discard"].click()
         XCTAssertFalse(app.sheets.buttons["Resume"].exists)
+    }
+}
+
+// MARK: - Temporary review probes
+
+final class ReviewProbeUITests: XCTestCase {
+    private func launch(_ arguments: [String] = ["--ui-test-fixture"]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += arguments
+        app.launch()
+        return app
+    }
+
+    private func add(_ name: String, in app: XCUIApplication) {
+        let field = app.textFields["activity.name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.click()
+        field.typeText(name)
+        app.buttons["activity.add"].click()
+    }
+
+    private func shot(_ name: String, _ image: XCUIScreenshot) {
+        let attachment = XCTAttachment(screenshot: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func clock(_ app: XCUIApplication) -> String {
+        let e = app.staticTexts["timer.duration.display"]
+        return e.label.isEmpty ? e.value as? String ?? "" : e.label
+    }
+
+    func testClockWhileAnotherAppIsFocused() {
+        let app = launch()
+        add("Focus", in: app)
+        app.buttons["timer.primary"].click()
+        Thread.sleep(forTimeInterval: 3)
+        XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
+        Thread.sleep(forTimeInterval: 2)
+        let first = clock(app)
+        Thread.sleep(forTimeInterval: 10)
+        print("PROBE unfocused clock: \(first) then 10 s later \(clock(app))")
+        app.terminate()
+    }
+
+    func testMenuBarLook() {
+        let app = launch()
+        add("Deep Work", in: app)
+        app.buttons["timer.primary"].click()
+        Thread.sleep(forTimeInterval: 3)
+        shot("menubar-running", XCUIScreen.main.screenshot())
+        app.statusItems.firstMatch.click()
+        Thread.sleep(forTimeInterval: 1)
+        shot("menubar-open", XCUIScreen.main.screenshot())
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        app.buttons["timer.primary"].click()
+        Thread.sleep(forTimeInterval: 1)
+        shot("menubar-paused", XCUIScreen.main.screenshot())
+        app.terminate()
+    }
+
+    func testTimerEndsWhileWindowIsClosed() {
+        let app = launch()
+        add("Closed", in: app)
+        app.buttons["timer.mode.timer"].click()
+        let duration = app.textFields["timer.duration"]
+        duration.doubleClick()
+        duration.typeText("1")
+        app.buttons["timer.primary"].click()
+        app.typeKey("w", modifierFlags: .command)
+        Thread.sleep(forTimeInterval: 65)
+        print("PROBE after timer end: running=\(app.state != .notRunning) windows=\(app.windows.count) statusItems=\(app.statusItems.count)")
+        shot("after-timer-end-window-closed", XCUIScreen.main.screenshot())
+        let opened = expectation(description: "reopen")
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: ProcessInfo.processInfo.environment["PROBE_APP"] ?? "/none"), configuration: .init()) { _, error in
+            print("PROBE reopen error: \(String(describing: error))")
+            opened.fulfill()
+        }
+        wait(for: [opened], timeout: 20)
+        print("PROBE window after reopen: \(app.buttons["timer.primary"].waitForExistence(timeout: 8))")
+        if app.buttons["history.show"].exists {
+            app.buttons["history.show"].click()
+            Thread.sleep(forTimeInterval: 1)
+            shot("reopened-with-history", XCUIScreen.main.screenshot())
+        }
+        app.terminate()
+    }
+
+    func testSmallestWindowTimerSetupWithHistory() {
+        let app = launch()
+        for i in 1...10 { add("Activity number \(i)", in: app) }
+        shot("dock-many", app.windows.firstMatch.screenshot())
+        add("activity number 1", in: app)
+        Thread.sleep(forTimeInterval: 1)
+        shot("duplicate-name-error", app.windows.firstMatch.screenshot())
+        app.buttons["timer.mode.timer"].click()
+        app.buttons["history.show"].click()
+        let window = app.windows.firstMatch
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        corner.click(forDuration: 0.3, thenDragTo: corner.withOffset(CGVector(dx: -600, dy: -400)))
+        Thread.sleep(forTimeInterval: 1)
+        shot("smallest-timer-setup", window.screenshot())
+        app.terminate()
+    }
+
+    func testKillLosesRunningSession() {
+        let app = launch([])
+        if app.sheets.buttons["Discard"].waitForExistence(timeout: 2) { app.sheets.buttons["Discard"].click() }
+        add("Kill \(UUID().uuidString.prefix(6))", in: app)
+        app.buttons["timer.primary"].click()
+        Thread.sleep(forTimeInterval: 5)
+        for running in NSRunningApplication.runningApplications(withBundleIdentifier: "com.ismailucrn.ProductivityTime") { print("PROBE kill \(kill(running.processIdentifier, SIGKILL))") }
+        Thread.sleep(forTimeInterval: 3)
+        app.launch()
+        print("PROBE resume offered after kill: \(app.sheets.buttons["Resume"].waitForExistence(timeout: 6))")
+        app.terminate()
+    }
+
+    func testNotificationPermission() {
+        let app = launch()
+        add("Notify", in: app)
+        app.buttons["timer.mode.timer"].click()
+        let duration = app.textFields["timer.duration"]
+        duration.doubleClick()
+        duration.typeText("1")
+        app.buttons["timer.primary"].click()
+        Thread.sleep(forTimeInterval: 3)
+        shot("notification-prompt", XCUIScreen.main.screenshot())
+        print("PROBE notification error visible: \(app.descendants(matching: .any)["timer.error"].exists)")
+        app.terminate()
     }
 }

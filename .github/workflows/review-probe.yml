@@ -1,0 +1,70 @@
+name: Review probe (temporary)
+on:
+  push:
+    branches: [claude/project-thread-itb8lv]
+permissions:
+  contents: read
+env:
+  XCODE_ARGS: -project ProductivityTime.xcodeproj -scheme ProductivityTime -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData
+jobs:
+  merged-suite:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: xcodebuild $XCODE_ARGS build-for-testing | tail -5
+      - name: All existing tests, both PRs together
+        run: xcodebuild $XCODE_ARGS test-without-building -skip-testing:ProductivityTimeTests/ReviewProbeTests -skip-testing:ProductivityTimeUITests/ReviewProbeUITests
+  probes:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: xcodebuild $XCODE_ARGS build-for-testing | tail -5
+      - if: ${{ !cancelled() }}
+        run: xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeTests/ReviewProbeTests
+      - if: ${{ !cancelled() }}
+        run: TEST_RUNNER_PROBE_APP="$PWD/.build/DerivedData/Build/Products/Debug/ProductivityTime.app" xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeUITests/ReviewProbeUITests -resultBundlePath .build/p.xcresult
+      - if: ${{ !cancelled() }}
+        run: xcrun xcresulttool export attachments --path .build/p.xcresult --output-path .build/shots
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: {name: probe-shots, path: .build/shots}
+  pr3-alone:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - run: |
+          cp ProductivityTimeUITests/ProductivityTimeUITests.swift /tmp/ui.swift
+          git checkout -q origin/claude/project-thread-lq8obr
+          cp /tmp/ui.swift ProductivityTimeUITests/ProductivityTimeUITests.swift
+          xcodebuild $XCODE_ARGS build-for-testing | tail -5
+          xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeUITests/ReviewProbeUITests/testClockWhileAnotherAppIsFocused
+  release-and-upgrade:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Package merged release
+        run: ./scripts/package-macos.sh | tail -8
+      - name: Upgrade a store written by main
+        run: |
+          set -x
+          MERGED="$PWD/dist/ProductivityTime.app/Contents/MacOS/ProductivityTime"
+          git worktree add -q "$RUNNER_TEMP/main" origin/main
+          (cd "$RUNNER_TEMP/main" && xcodebuild $XCODE_ARGS build-for-testing | tail -3
+           xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeUITests/ProductivityTimeUITests/testActivityCreationAndKeyboardFocus | tail -5) || true
+          DB="$HOME/Library/Application Support/default.store"
+          ls -la "$HOME/Library/Application Support/" | grep -i -E "store|productivity" || true
+          sqlite3 "$DB" "select * from ZACTIVITYRECORD"
+          pkill -x ProductivityTime || true
+          "$MERGED" & PID=$!
+          sleep 12
+          kill -0 $PID && echo "PROBE merged release app is running on the old store"
+          kill $PID; sleep 2
+          sqlite3 -header "$DB" "select ZNAME, ZCOLORINDEX, ZISPINNED from ZACTIVITYRECORD"

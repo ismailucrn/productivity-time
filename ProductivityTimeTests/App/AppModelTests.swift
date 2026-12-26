@@ -1,5 +1,7 @@
 import AppKit
 import Foundation
+import Combine
+import SwiftData
 import XCTest
 @testable import ProductivityTime
 
@@ -713,5 +715,111 @@ private actor RecordingNotificationScheduler: NotificationScheduling {
             try? await Task.sleep(for: .milliseconds(1))
         }
         return removed.count >= count
+    }
+}
+
+// MARK: - Temporary review probes
+
+private struct ProbeNotes: NotesSessionSink {
+    func deliver(_ session: CompletedSession, to target: NotesTarget) async throws -> DeliveryResult { .created }
+    func testConnection(to target: NotesTarget) async throws {}
+}
+
+private struct ProbeNotifications: NotificationScheduling {
+    func authorizationState() async -> NotificationAuthorizationState { .authorized }
+    func requestAuthorization() async throws -> Bool { true }
+    func schedule(identifier: String, at deadline: Date, title: String) async throws {}
+    func remove(identifier: String) async {}
+}
+
+private struct ProbeCredentials: NotionCredentialStore {
+    func readToken() throws -> Data? { nil }
+    func writeToken(_ token: Data) throws {}
+    func removeToken() throws {}
+}
+
+@MainActor
+private final class ProbePreferences: AppPreferences {
+    var notesTargetName = "Probe"
+    var notionDataSourceID = ""
+}
+
+@MainActor
+final class ReviewProbeTests: XCTestCase {
+    private func model(_ store: SwiftDataStore) -> AppModel {
+        AppModel(
+            repository: store, clock: ContinuousMonotonicClock(), refreshScheduler: TaskRefreshScheduler(),
+            notificationScheduler: ProbeNotifications(), preferences: ProbePreferences(), credentialStore: ProbeCredentials(),
+            notesSink: ProbeNotes(), notionSink: NotionAPIClient(credentials: ProbeCredentials())
+        )
+    }
+
+    func testCountdownSequence() async throws {
+        for isTimer in [true, false] {
+            let model = model(try SwiftDataStore(container: SwiftDataStore.makeInMemoryContainer()))
+            let activity = try model.createActivity(named: "Probe")
+            var seen: [Int] = []
+            let sub = model.$displayedDuration.sink { value in
+                let s = Int(value.timeInterval.rounded(.down))
+                if seen.last != s { seen.append(s) }
+            }
+            if isTimer { try model.startTimer(for: activity.id, duration: .seconds(120)) } else { try model.startStopwatch(for: activity.id) }
+            try await Task.sleep(for: .seconds(90))
+            print("PROBE sequence timer=\(isTimer): \(seen)")
+            sub.cancel()
+            try model.cancel()
+        }
+    }
+
+    func testHistoryScaling() async throws {
+        for count in [50, 100, 200, 400] {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let container = try ModelContainer(
+                for: ActivityRecord.self, SessionRecord.self, ActiveSessionRecord.self, DestinationDeliveryRecord.self,
+                configurations: ModelConfiguration(url: dir.appendingPathComponent("probe.store")))
+            let store = try SwiftDataStore(container: container)
+            let activity = try store.createActivity(named: ActivityName("Probe"), createdAt: .now)
+            for i in 0..<count {
+                let id = UUID()
+                try store.saveCompleted(CompletedSession(id: id, activityID: activity.id, titleSnapshot: "Probe", mode: .timer, duration: .seconds(60), completedAt: Date(timeIntervalSince1970: Double(i) * 1000), deliveryState: .pending))
+            }
+            let model = model(store)
+            let clock = ContinuousClock()
+            let load = try clock.measure { try model.loadPersistedState() }
+            // Longest time the main actor is unavailable while launch delivery runs.
+            let start = clock.now
+            var worst = Duration.zero
+            var finished = false
+            let coordinator = DeliveryCoordinator(repository: store, notes: ProbeNotes(), notion: NotionAPIClient(credentials: ProbeCredentials()), notesTarget: { NotesTarget(noteName: "x") }, notionConfiguration: { NotionConfiguration(dataSourceID: "") })
+            Task { _ = await coordinator.deliverAllPending(); finished = true }
+            var last = clock.now
+            while !finished { try await Task.sleep(for: .milliseconds(1)); let n = clock.now; worst = max(worst, last.duration(to: n)); last = n }
+            let deliver = start.duration(to: clock.now)
+            // Second launch: Notes is delivered, Notion was never set up.
+            finished = false
+            let again = clock.now
+            Task { _ = await coordinator.deliverAllPending(); finished = true }
+            while !finished { try await Task.sleep(for: .milliseconds(1)) }
+            let second = again.duration(to: clock.now)
+            try model.startStopwatch(for: activity.id)
+            try await Task.sleep(for: .milliseconds(20))
+            let complete = try clock.measure { try model.reset() }
+            print("PROBE scaling n=\(count) load=\(load) firstDelivery=\(deliver) worstStall=\(worst) secondDelivery=\(second) completeClick=\(complete)")
+            let state = model.deliveryRecord(for: model.completedSessions.last!.id, destination: .notion)?.phase
+            print("PROBE unconfigured notion phase before refresh=\(String(describing: state))")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func testErrorIsNeverCleared() throws {
+        let model = model(try SwiftDataStore(container: SwiftDataStore.makeInMemoryContainer()))
+        _ = try model.createActivity(named: "Same")
+        do { _ = try model.createActivity(named: "same") } catch { model.record(error) }
+        print("PROBE duplicate name message: \(model.lastError ?? "nil")")
+        let other = try model.createActivity(named: "Other")
+        try model.startStopwatch(for: other.id)
+        try model.reset()
+        print("PROBE message after later successes: \(model.lastError ?? "nil")")
     }
 }
