@@ -236,6 +236,63 @@ final class ProductivityTimeUITests: XCTestCase {
         keepScreenshot(of: window, named: "6-smallest-window")
     }
 
+    func testSummaryShowsTodayAndThisWeek() {
+        let app = emptyFixtureApp()
+        app.launchArguments.append("summary-week")
+        app.launch()
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        activityRow(named: "Reading", in: app).click()
+        app.buttons["timer.primary"].click()
+
+        app.buttons["summary.show"].click()
+        let total = app.descendants(matching: .any)["summary.total"]
+        XCTAssertTrue(total.waitForExistence(timeout: 5))
+        XCTAssertEqual(text(of: total), "2 hr 50 min")
+        XCTAssertEqual(text(of: app.descendants(matching: .any)["summary.caption"]), "3 sessions")
+        let rows = app.descendants(matching: .any).matching(identifier: "summary.activity")
+        XCTAssertEqual(rows.allElementsBoundByIndex.map { text(of: $0) }, ["Deep Work, 1 hr 35 min", "Writing, 50 min", "Reading, 25 min"])
+        keepScreenshot(of: window, named: "7-summary-today")
+
+        app.buttons["summary.week"].click()
+        let today = app.buttons["summary.day.today"]
+        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        keepScreenshot(of: window, named: "8-summary-week")
+
+        today.click()
+        XCTAssertEqual(text(of: total), "2 hr 50 min")
+        keepScreenshot(of: window, named: "9-summary-day")
+        today.click()
+
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        corner.click(forDuration: 0.3, thenDragTo: corner.withOffset(CGVector(dx: -600, dy: -400)))
+        keepScreenshot(of: window, named: "10-summary-smallest-window")
+    }
+
+    func testSummaryAndHistoryReplaceEachOtherAndEscapeCloses() {
+        let app = emptyFixtureApp()
+        app.launch()
+        discardRestorableSessionIfNeeded(in: app)
+        let summary = app.descendants(matching: .any)["summary.card"]
+        let history = app.descendants(matching: .any)["history.card"]
+
+        app.buttons["summary.show"].click()
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertEqual(text(of: app.descendants(matching: .any)["summary.total"]), "0 min")
+        keepScreenshot(of: app.windows.firstMatch, named: "11-summary-empty")
+
+        app.buttons["history.show"].click()
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        XCTAssertFalse(summary.exists)
+
+        app.buttons["summary.show"].click()
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertFalse(history.exists)
+
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
+    }
+
     private func keepScreenshot(of window: XCUIElement, named name: String) {
         let attachment = XCTAttachment(screenshot: window.screenshot())
         attachment.name = name
