@@ -12,7 +12,7 @@ jobs:
       XCODE_ARGS: -project ProductivityTime.xcodeproj -scheme ProductivityTime -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 0b718cd, fetch-depth: 0, persist-credentials: false }
+        with: { ref: d02e89a9ac4bbacfc01f54b32eb572e05ae9bb5a, fetch-depth: 0, persist-credentials: false }
       - name: Add the variants
         run: |
           python3 - <<'P'
@@ -30,7 +30,8 @@ jobs:
           open(p,'w').write(s)
           P
       - name: Build
-        run: xcodebuild $XCODE_ARGS build-for-testing > /tmp/build.log 2>&1 || { grep error: /tmp/build.log; exit 1; }
+        run: |
+          xcodebuild $XCODE_ARGS build-for-testing > /tmp/build.log 2>&1 || { grep error: /tmp/build.log; exit 1; }
       - name: Repeat
         run: |
           for t in testProbeSlow testProbeDefault; do
