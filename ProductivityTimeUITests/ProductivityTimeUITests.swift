@@ -388,6 +388,23 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(runningApps.isEmpty)
     }
 
+    func testQuittingDuringATimerClosesTheAppAndKeepsTheSession() {
+        let app = XCUIApplication()
+        app.launch()
+        discardRestorableSessionIfNeeded(in: app)
+        addActivity(named: "Quit \(UUID().uuidString)", in: app)
+        app.buttons["timer.mode.timer"].click()
+        app.buttons["timer.primary"].click()
+        XCTAssertTrue(app.buttons["timer.cancel"].waitForExistence(timeout: 5))
+
+        app.typeKey("q", modifierFlags: .command)
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+        app.launch()
+
+        XCTAssertTrue(app.sheets.buttons["Resume"].waitForExistence(timeout: 5))
+        app.sheets.buttons["Discard"].click()
+    }
+
     func testRunningSessionIsOfferedAfterACrash() {
         let app = XCUIApplication()
         app.launch()

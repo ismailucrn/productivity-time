@@ -185,6 +185,38 @@ final class DeliveryCompositionTests: XCTestCase {
         XCTAssertEqual(connectionCalls, 1)
     }
 
+    func testSessionsWaitAsPendingUntilNotionIsSetUp() async throws {
+        let store = try SwiftDataStore(container: SwiftDataStore.makeInMemoryContainer())
+        let activity = try store.createActivity(named: ActivityName("Writing"), createdAt: .now)
+        for _ in 0..<5 {
+            try store.saveCompleted(CompletedSession(id: UUID(), activityID: activity.id, titleSnapshot: "Writing", mode: .timer, duration: .seconds(60), completedAt: .now, deliveryState: .pending))
+        }
+        let model = AppModel(
+            repository: store,
+            clock: TestClock(date: .now),
+            refreshScheduler: CompositionRefreshScheduler(),
+            preferences: MemoryPreferences(),
+            credentialStore: MemoryCredentials(),
+            notesSink: SuccessfulNotesSink(),
+            notionSink: SuccessfulNotionSink()
+        )
+        try model.loadPersistedState()
+        func phases(_ destination: DeliveryDestination) -> [DeliveryPhase?] {
+            model.completedSessions.map { model.deliveryRecord(for: $0.id, destination: destination)?.phase }
+        }
+
+        await model.testNotesConnection().value
+        model.deliverAllPendingInBackground()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(phases(.appleNotes), Array(repeating: .delivered, count: 5))
+        XCTAssertEqual(phases(.notion), Array(repeating: .pending, count: 5))
+
+        model.updateNotionDataSourceID("source")
+        try model.updateNotionToken("token")
+        await model.testNotionConnection().value
+        XCTAssertEqual(phases(.notion), Array(repeating: .delivered, count: 5))
+    }
+
     func testRetryingFailedNotionDoesNotRequestAppleNotes() async throws {
         let repository = CompositionRepository()
         let session = makeSession()

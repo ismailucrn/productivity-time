@@ -235,6 +235,83 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.lastError)
     }
 
+    func testFailureToStoreTheRunningSessionStaysOnScreen() throws {
+        let repository = InMemorySessionRepository()
+        let model = AppModel(repository: repository, clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler())
+        let activity = try model.createActivity(named: "Writing")
+        repository.shouldFailSavingActiveSession = true
+
+        try model.startStopwatch(for: activity.id)
+        XCTAssertNotNil(model.lastError)
+        try model.pause()
+        XCTAssertNotNil(model.lastError)
+
+        repository.shouldFailSavingActiveSession = false
+        try model.resume()
+        XCTAssertNil(model.lastError)
+    }
+
+    func testQuittingWaitsUntilTheTimerNotificationIsCancelled() async throws {
+        let notifications = RecordingNotificationScheduler()
+        let model = AppModel(repository: InMemorySessionRepository(), clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler(), notificationScheduler: notifications)
+        let lifecycle = AppLifecycleController()
+        try lifecycle.start(model: model)
+        let activity = try model.createActivity(named: "Writing")
+        try model.startTimer(for: activity.id, duration: .seconds(60))
+        let scheduled = await notifications.waitForRequestCount(1)
+        XCTAssertTrue(scheduled)
+        await model.finishNotificationChanges()
+
+        try lifecycle.snapshotForTermination(model: model)
+        XCTAssertTrue(model.hasNotificationChangesInProgress)
+        await model.finishNotificationChanges()
+
+        XCTAssertFalse(model.hasNotificationChangesInProgress)
+        let removed = await notifications.removed
+        let requests = await notifications.requests
+        XCTAssertEqual(removed, requests.map(\.identifier))
+    }
+
+    func testAnUnansweredPermissionRequestDoesNotBlockQuitting() async throws {
+        let model = AppModel(repository: InMemorySessionRepository(), clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler(), notificationScheduler: UnansweredNotificationScheduler())
+        let activity = try model.createActivity(named: "Writing")
+        try model.startTimer(for: activity.id, duration: .seconds(60))
+        let clock = ContinuousClock()
+        let start = clock.now
+
+        await model.finishNotificationChanges(within: .milliseconds(50))
+
+        XCTAssertTrue(model.hasNotificationChangesInProgress)
+        XCTAssertLessThan(start.duration(to: clock.now), .seconds(2))
+    }
+
+    func testRelaunchAfterACrashCancelsTheNotificationOfTheStoredTimer() async throws {
+        let repository = InMemorySessionRepository()
+        let id = UUID()
+        try repository.saveActive(ActiveSessionSnapshot(id: id, activityID: UUID(), titleSnapshot: "Writing", mode: .timer, configuredDuration: .seconds(60), duration: .seconds(25), state: .paused))
+        let notifications = RecordingNotificationScheduler()
+        let model = AppModel(repository: repository, clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler(), notificationScheduler: notifications)
+
+        try model.loadPersistedState()
+        await model.finishNotificationChanges()
+
+        let removed = await notifications.removed
+        XCTAssertEqual(removed, [id.uuidString])
+    }
+
+    func testCountdownRoundsUpAndStopwatchDoesNot() throws {
+        XCTAssertEqual(AppModel.shownDuration(.milliseconds(1_499_999), countsDown: true), .seconds(1_500))
+        XCTAssertEqual(AppModel.shownDuration(.seconds(1_499), countsDown: true), .seconds(1_499))
+        XCTAssertEqual(AppModel.shownDuration(.milliseconds(1), countsDown: true), .seconds(1))
+        XCTAssertEqual(AppModel.shownDuration(.zero, countsDown: true), .zero)
+        XCTAssertEqual(AppModel.shownDuration(.milliseconds(3_700), countsDown: false), .milliseconds(3_700))
+
+        let model = AppModel(repository: InMemorySessionRepository(), clock: ContinuousMonotonicClock(), refreshScheduler: TestRefreshScheduler(), notificationScheduler: RecordingNotificationScheduler())
+        let activity = try model.createActivity(named: "Writing")
+        try model.startTimer(for: activity.id, duration: .seconds(1_500))
+        XCTAssertEqual(SessionPresentation.largeClockText(for: model.displayedDuration), "25:00")
+    }
+
     func testCounterRefreshIsTimedToTheNextWholeSecond() {
         XCTAssertEqual(AppModel.timeToNextSecond(of: .milliseconds(3_700), countsDown: false), .milliseconds(300))
         XCTAssertEqual(AppModel.timeToNextSecond(of: .milliseconds(3_700), countsDown: true), .milliseconds(700))
@@ -643,6 +720,7 @@ private final class InMemorySessionRepository: SessionRepository {
     private(set) var jobs: [DestinationDelivery] = []
     var shouldFailSavingCompletedSession = false
     var shouldFailLoadingCompletedSessions = false
+    var shouldFailSavingActiveSession = false
 
     func createActivity(named name: ActivityName, createdAt: Date) throws -> Activity {
         let activity = Activity(id: UUID(), name: name, createdAt: createdAt, isPinned: false)
@@ -705,7 +783,10 @@ private final class InMemorySessionRepository: SessionRepository {
     func retryDelivery(sessionID: UUID, destination: DeliveryDestination) throws {}
     func recoverInterruptedDeliveries() throws { recoveryCallCount += 1 }
     func updateDeliveryState(sessionID: UUID, to state: DeliveryState) throws { fatalError("unused") }
-    func saveActive(_ snapshot: ActiveSessionSnapshot?) throws { activeSnapshot = snapshot }
+    func saveActive(_ snapshot: ActiveSessionSnapshot?) throws {
+        guard !shouldFailSavingActiveSession else { throw TestRepositoryError.persistenceFailed }
+        activeSnapshot = snapshot
+    }
     func loadActive() throws -> ActiveSessionSnapshot? { activeSnapshot }
 }
 
@@ -785,6 +866,13 @@ private final class RecordingDeliveryCoordinator: DeliveryCoordinating {
         }
         return deliverAllCallCountSynchronously >= count
     }
+}
+
+private struct UnansweredNotificationScheduler: NotificationScheduling {
+    func authorizationState() async -> NotificationAuthorizationState { .notDetermined }
+    func requestAuthorization() async throws -> Bool { try await Task.sleep(for: .seconds(5)); return false }
+    func schedule(identifier: String, at deadline: Date, title: String) async throws {}
+    func remove(identifier: String) async {}
 }
 
 private actor RecordingNotificationScheduler: NotificationScheduling {

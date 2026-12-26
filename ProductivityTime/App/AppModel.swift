@@ -138,6 +138,7 @@ final class AppModel: ObservableObject {
     private var checkpointTask: (any RefreshTask)?
     private var didRecoverInterruptedDeliveries = false
     private var notificationGeneration = 0
+    private var notificationChangesInProgress = 0
     private var notesConnectionTestTask: Task<Void, Never>?
     private var notionConnectionTestTask: Task<Void, Never>?
     private var notesConnectionTestGeneration = 0
@@ -165,7 +166,8 @@ final class AppModel: ObservableObject {
             notes: notesSink,
             notion: notionSink,
             notesTarget: { NotesTarget(noteName: preferences.notesTargetName) },
-            notionConfiguration: { NotionConfiguration(dataSourceID: preferences.notionDataSourceID) }
+            notionConfiguration: { NotionConfiguration(dataSourceID: preferences.notionDataSourceID) },
+            isNotionSetUp: { !preferences.notionDataSourceID.isEmpty && Self.hasStoredToken(credentials) }
         )
         isNotionTokenConfigured = Self.hasStoredToken(credentials)
     }
@@ -194,7 +196,8 @@ final class AppModel: ObservableObject {
             notes: notesSink,
             notion: notionSink,
             notesTarget: { NotesTarget(noteName: preferences.notesTargetName) },
-            notionConfiguration: { NotionConfiguration(dataSourceID: preferences.notionDataSourceID) }
+            notionConfiguration: { NotionConfiguration(dataSourceID: preferences.notionDataSourceID) },
+            isNotionSetUp: { !preferences.notionDataSourceID.isEmpty && Self.hasStoredToken(credentialStore) }
         )
         notesTargetName = preferences.notesTargetName
         notionDataSourceID = preferences.notionDataSourceID
@@ -243,6 +246,10 @@ final class AppModel: ObservableObject {
         completedSessions = try repository.completedSessions()
         try refreshDeliveryRecords()
         restorableSession = try repository.loadActive()
+        // The stored session is paused, but after a crash its notification is still scheduled.
+        if let restorableSession, restorableSession.mode == .timer {
+            removeTimerNotification(identifier: restorableSession.id)
+        }
     }
 
     /// Lifecycle calls this exactly once after interrupted-delivery recovery and state loading.
@@ -295,31 +302,31 @@ final class AppModel: ObservableObject {
 
     func pause() throws {
         guard let runtime else { throw AppModelError.noActiveSession }
-        try apply(runtime.engine.pause())
         clearError()
+        try apply(runtime.engine.pause())
     }
 
     func resume() throws {
         guard let runtime else { throw AppModelError.noActiveSession }
-        try apply(runtime.engine.resume())
         clearError()
+        try apply(runtime.engine.resume())
     }
 
     func reset() throws {
         guard let runtime else { throw AppModelError.noActiveSession }
+        clearError()
         try apply(runtime.engine.reset())
         if self.runtime != nil, runtime.engine.state == .idle {
             clearRuntime()
             saveCheckpoint()
         }
-        clearError()
     }
 
     func cancel() throws {
         guard let runtime else { throw AppModelError.noActiveSession }
+        clearError()
         try apply(runtime.engine.cancel())
         if self.runtime != nil, runtime.engine.state == .idle { clearRuntime() }
-        clearError()
     }
 
     func setCounterVisible(_ isVisible: Bool) {
@@ -339,6 +346,18 @@ final class AppModel: ObservableObject {
         guard let snapshot = makeSnapshot() else { return }
         try repository.saveActive(snapshot)
         try apply(runtime.engine.pause())
+    }
+
+    var hasNotificationChangesInProgress: Bool { notificationChangesInProgress > 0 }
+
+    /// Lets the app finish cancelling a notification before it quits. The limit is for changes that
+    /// wait for the user, such as an unanswered permission request.
+    func finishNotificationChanges(within limit: Duration = .seconds(1)) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + limit
+        while hasNotificationChangesInProgress, clock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
     }
 
     func resumeRestoredSession() throws {
@@ -490,8 +509,9 @@ final class AppModel: ObservableObject {
         }
         let engine = TimerEngine(mode: mode, clock: clock)
         runtime = ActiveRuntime(id: UUID(), activityID: activity.id, title: activity.name.value, engine: engine)
-        try apply(engine.start())
+        // Before the change, so that a failure to store the session stays on screen.
         clearError()
+        try apply(engine.start())
     }
 
     private func apply(_ transition: TimerTransition) throws {
@@ -585,7 +605,7 @@ final class AppModel: ObservableObject {
         case let .timer(configured): configured
         }
         activeSession = ActiveSessionPresentation(id: runtime.id, activityID: runtime.activityID, title: runtime.title, mode: runtime.engine.mode == .stopwatch ? .stopwatch : .timer, state: runtime.engine.state, configuredDuration: configuredDuration)
-        displayedDuration = runtime.engine.displayDuration
+        displayedDuration = Self.shownDuration(runtime.engine.displayDuration, countsDown: runtime.engine.mode != .stopwatch)
     }
 
     private func clearRuntime(shouldRemoveTimerNotification: Bool = true) {
@@ -651,6 +671,12 @@ final class AppModel: ObservableObject {
         return countsDown ? max(fraction, .milliseconds(1)) : .seconds(1) - fraction
     }
 
+    /// A countdown rounds up, so that it starts at the full duration and reaches zero only at the end.
+    static func shownDuration(_ duration: Duration, countsDown: Bool) -> Duration {
+        let whole = Duration.seconds(duration.components.seconds)
+        return countsDown && duration > whole ? whole + .seconds(1) : duration
+    }
+
     private func refreshDisplay(for runtimeID: UUID) {
         guard runtime?.id == runtimeID else { return }
         // This is presentation-only; persistence happens on transitions, checkpoints and lifecycle events.
@@ -689,7 +715,9 @@ final class AppModel: ObservableObject {
         let deadline = clock.date.addingTimeInterval(runtime.engine.displayDuration.timeInterval)
         let title = runtime.title
         let scheduler = notificationScheduler
+        notificationChangesInProgress += 1
         Task { [weak self] in
+            defer { self?.notificationChangesInProgress -= 1 }
             do {
                 let isAuthorized = try await scheduler.requestAuthorization()
                 self?.notificationAuthorizationState = isAuthorized ? .authorized : .denied
@@ -711,7 +739,11 @@ final class AppModel: ObservableObject {
     private func removeTimerNotification(identifier: UUID) {
         notificationGeneration += 1
         let scheduler = notificationScheduler
-        Task { await scheduler.remove(identifier: identifier.uuidString) }
+        notificationChangesInProgress += 1
+        Task { [weak self] in
+            await scheduler.remove(identifier: identifier.uuidString)
+            self?.notificationChangesInProgress -= 1
+        }
     }
 
     private func isCurrentRunningTimer(id: UUID, generation: Int) -> Bool {

@@ -58,6 +58,22 @@ final class AppLifecycleController: NSObject, NSApplicationDelegate {
         quitsWithoutWindows
     }
 
+    /// Quitting pauses a running timer, so its notification has to be cancelled before the app is gone.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model else { return .terminateNow }
+        do {
+            try snapshotForTermination(model: model)
+        } catch {
+            model.record(error)
+        }
+        guard model.hasNotificationChangesInProgress else { return .terminateNow }
+        Task {
+            await model.finishNotificationChanges()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         guard let model else { return }
         do {
