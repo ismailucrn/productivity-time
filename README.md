@@ -6,6 +6,7 @@ A native macOS app for tracking focused activities with a stopwatch or countdown
 
 - Create, rename, pin, and remove activities.
 - Track an activity with a stopwatch or a countdown timer. Timers include 5, 25, and 50 minute presets and a custom duration from 1 minute to 24 hours.
+- Watch a stopwatch add a ring to the window every five minutes, with a darker ring for each hour. A timer fills the window until it ends.
 - Record a stopwatch session when you complete it. Pausing or discarding a stopwatch does not create a session. A timer is recorded when it reaches zero; cancelling it does not create a session.
 - See the running or paused session in the macOS menu bar, with controls to pause, resume, or end it. Closing the window during a session keeps the app running, also after the session ends.
 - See how much time you spent today and this week, and on which activities. Choose a day of the week to see only that day.

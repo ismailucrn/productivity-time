@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import ProductivityTime
 
@@ -94,15 +95,53 @@ final class SessionPresentationTests: XCTestCase {
     }
 
     func testTimerFillsOverItsConfiguredDuration() {
-        XCTAssertEqual(TimerPanelPresentation.fillLevel(mode: .timer, displayed: .seconds(1_500), configured: .seconds(1_500)), 0)
-        XCTAssertEqual(TimerPanelPresentation.fillLevel(mode: .timer, displayed: .seconds(375), configured: .seconds(1_500)), 0.75)
-        XCTAssertEqual(TimerPanelPresentation.fillLevel(mode: .timer, displayed: .zero, configured: .seconds(1_500)), 1)
-        XCTAssertEqual(TimerPanelPresentation.fillLevel(mode: .timer, displayed: .seconds(10), configured: nil), 0)
+        XCTAssertEqual(TimerPanelPresentation.fillLevel(displayed: .seconds(1_500), configured: .seconds(1_500)), 0)
+        XCTAssertEqual(TimerPanelPresentation.fillLevel(displayed: .seconds(375), configured: .seconds(1_500)), 0.75)
+        XCTAssertEqual(TimerPanelPresentation.fillLevel(displayed: .zero, configured: .seconds(1_500)), 1)
+        XCTAssertEqual(TimerPanelPresentation.fillLevel(displayed: .seconds(10), configured: nil), 0)
     }
 
-    func testStopwatchFillsOncePerHour() {
-        XCTAssertEqual(TimerPanelPresentation.fillLevel(mode: .stopwatch, displayed: .seconds(1_800), configured: nil), 0.5)
-        XCTAssertEqual(TimerPanelPresentation.fillLevel(mode: .stopwatch, displayed: .seconds(4_500), configured: nil), 0.25)
+    func testStopwatchAddsARingEveryFiveMinutesAndMarksEachHour() {
+        XCTAssertEqual((0..<12).map(StopwatchRings.tone(ofRing:)), [
+            .strong, .soft, .strong, .soft, .strong, .soft, .strong, .soft, .strong, .soft, .strong, .hour
+        ])
+        XCTAssertEqual(StopwatchRings.tone(ofRing: 12), .strong)
+        XCTAssertEqual(StopwatchRings.tone(ofRing: 23), .hour)
+        XCTAssertEqual([0, 3_599, 3_600, 7_200].map(StopwatchRings.completedHours(at:)), [0, 0, 1, 2])
+    }
+
+    func testStopwatchRingsHoldStillWithinAnHourAndMakeRoomAfterIt() {
+        // The left edge of the only dark ring, from just after the first hour to just before the second.
+        let edges = stride(from: 3_600.0, to: 6_900, by: 37).map { seconds in
+            ringBounds(.hour, at: seconds).minX
+        }
+        XCTAssertEqual(Set(edges).count, 1)
+
+        let reach = StopwatchRings.coreRadius + 24 * StopwatchRings.ringWidth(completedHours: 1)
+        XCTAssertLessThanOrEqual(reach, StopwatchRings.coreRadius + 12 * StopwatchRings.ringWidth(completedHours: 0))
+        XCTAssertEqual(StopwatchRings.ringWidth(completedHours: 40), 8)
+    }
+
+    func testCurrentStopwatchRingGrowsClockwiseFromTheTop() {
+        XCTAssertTrue(ringPath(.strong, at: 0).isEmpty)
+        let center = CGPoint(x: 1_080 * 0.73, y: 700 * 0.455)
+        let radius = StopwatchRings.coreRadius + StopwatchRings.ringWidth(completedHours: 0) / 2
+        let right = CGPoint(x: center.x + radius, y: center.y)
+        let left = CGPoint(x: center.x - radius, y: center.y)
+        XCTAssertTrue(ringPath(.strong, at: 150).contains(right))
+        XCTAssertFalse(ringPath(.strong, at: 150).contains(left))
+        XCTAssertTrue(ringPath(.strong, at: 300).contains(left))
+        XCTAssertFalse(ringPath(.strong, at: 300).contains(center))
+    }
+
+    private func ringPath(_ tone: StopwatchRings.Tone, at seconds: Double) -> Path {
+        let width = StopwatchRings.ringWidth(completedHours: StopwatchRings.completedHours(at: seconds))
+        return StopwatchRingsShape(tone: tone, seconds: seconds, ringWidth: width)
+            .path(in: CGRect(origin: .zero, size: StopwatchRings.designSize))
+    }
+
+    private func ringBounds(_ tone: StopwatchRings.Tone, at seconds: Double) -> CGRect {
+        ringPath(tone, at: seconds).boundingRect
     }
 
     func testMinutesStayWithinTheSupportedRange() {
@@ -116,6 +155,9 @@ final class SessionPresentationTests: XCTestCase {
         for palette in ActivityPalette.all + [.neutral] {
             XCTAssertGreaterThanOrEqual(contrast(palette.ink, palette.ground), 7)
             XCTAssertGreaterThanOrEqual(contrast(palette.ink, palette.fill), 7)
+            for tone in StopwatchRings.Tone.allCases {
+                XCTAssertGreaterThanOrEqual(contrast(palette.ink, palette.color(of: tone)), 5.5)
+            }
         }
     }
 
