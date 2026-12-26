@@ -5,12 +5,25 @@ struct Activity: Equatable, Sendable, Identifiable {
     let name: ActivityName
     let createdAt: Date
     let isPinned: Bool
+    let colorIndex: Int
 
-    init(id: UUID, name: ActivityName, createdAt: Date, isPinned: Bool = false) {
+    init(id: UUID, name: ActivityName, createdAt: Date, isPinned: Bool = false, colorIndex: Int = 0) {
         self.id = id
         self.name = name
         self.createdAt = createdAt
         self.isPinned = isPinned
+        self.colorIndex = colorIndex
+    }
+}
+
+enum ActivityColorAssignment {
+    static let colorCount = 8
+
+    /// Picks the least used color, so that colors repeat only once all of them are taken.
+    static func nextIndex(used: [Int]) -> Int {
+        var counts = Array(repeating: 0, count: colorCount)
+        for index in used where counts.indices.contains(index) { counts[index] += 1 }
+        return counts.indices.min { (counts[$0], $0) < (counts[$1], $1) } ?? 0
     }
 }
 

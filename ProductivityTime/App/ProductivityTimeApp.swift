@@ -15,6 +15,8 @@ struct ProductivityTimeApp: App {
                 .environmentObject(model)
                 .task { startLifecycleIfNeeded() }
         }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1080, height: 700)
         .commands {
             CommandGroup(replacing: .newItem) { }
         }
