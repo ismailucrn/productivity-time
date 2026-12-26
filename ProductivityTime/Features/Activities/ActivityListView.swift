@@ -14,7 +14,11 @@ struct ActivityDockView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
                         ForEach(model.activities) { activity in
-                            item(for: activity).id(activity.id)
+                            HStack(spacing: 2) {
+                                item(for: activity)
+                                if activity.id == model.displayedActivity?.id { actionsMenu(for: activity) }
+                            }
+                            .id(activity.id)
                         }
                     }
                 }
@@ -25,21 +29,6 @@ struct ActivityDockView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            if let activity = model.displayedActivity {
-                Menu {
-                    actions(for: activity)
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .menuStyle(.button)
-                .menuIndicator(.hidden)
-                .buttonStyle(PillButtonStyle(background: .panelControl, foreground: .white, horizontalPadding: 0))
-                .fixedSize()
-                .help("Pin, rename or delete \(activity.name.value)")
-                .accessibilityLabel("Actions for \(activity.name.value)")
-                .accessibilityIdentifier("activity.actions")
-            }
 
             TextField(
                 "New activity",
@@ -116,6 +105,22 @@ struct ActivityDockView: View {
         .accessibilityValue([isActive ? "Active session" : nil, activity.isPinned ? "Pinned" : nil].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(isDisplayed ? .isSelected : [])
         .accessibilityIdentifier("activity.item")
+    }
+
+    /// A visible way to the actions of the right-click menu.
+    private func actionsMenu(for activity: Activity) -> some View {
+        Menu {
+            actions(for: activity)
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(PillButtonStyle(foreground: .white, height: 36, horizontalPadding: 0))
+        .fixedSize()
+        .help("Pin, rename or delete \(activity.name.value)")
+        .accessibilityLabel("Actions for \(activity.name.value)")
+        .accessibilityIdentifier("activity.actions")
     }
 
     @ViewBuilder

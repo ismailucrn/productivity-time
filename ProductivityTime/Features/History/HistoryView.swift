@@ -28,6 +28,8 @@ struct HistoryView: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .scrollIndicators(.never)
+                // Lines the rows up with the title, because a list adds its own margins.
+                .padding(.horizontal, -8)
                 .accessibilityIdentifier("history.list")
             }
         }
