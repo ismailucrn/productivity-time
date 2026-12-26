@@ -1,0 +1,37 @@
+name: UI tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      XCODE_ARGS: -project ProductivityTime.xcodeproj -scheme ProductivityTime -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build
+        run: xcodebuild $XCODE_ARGS build-for-testing
+      - name: Unit tests
+        run: xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeTests
+      - name: UI tests
+        run: xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeUITests -resultBundlePath .build/ui-tests.xcresult
+      - name: Export screenshots
+        if: ${{ !cancelled() }}
+        run: xcrun xcresulttool export attachments --path .build/ui-tests.xcresult --output-path .build/screenshots
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots
+          path: .build/screenshots
+          if-no-files-found: ignore

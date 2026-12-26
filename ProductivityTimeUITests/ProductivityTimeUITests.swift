@@ -185,6 +185,52 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["27 min timer"].waitForExistence(timeout: 5))
     }
 
+    /// Keeps a picture of each main state in the test results, for design review.
+    func testMainStatesForDesignReview() {
+        let app = emptyFixtureApp()
+        app.launchArguments.append("mixed-history")
+        app.launch()
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        keepScreenshot(of: window, named: "1-empty")
+
+        for name in ["Deep Work", "Reading", "Design"] { addActivity(named: name, in: app) }
+        activityRow(named: "Writing", in: app).click()
+        app.buttons["timer.mode.timer"].click()
+        keepScreenshot(of: window, named: "2-timer-setup")
+
+        activityRow(named: "Design", in: app).click()
+        let duration = app.textFields["timer.duration"]
+        duration.doubleClick()
+        duration.typeText("1")
+        app.buttons["timer.primary"].click()
+        XCTAssertTrue(app.buttons["timer.cancel"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 25)
+        keepScreenshot(of: window, named: "3-timer-running")
+        app.buttons["timer.cancel"].click()
+
+        activityRow(named: "Reading", in: app).click()
+        app.buttons["timer.mode.stopwatch"].click()
+        app.buttons["timer.primary"].click()
+        XCTAssertTrue(app.buttons["timer.complete"].waitForExistence(timeout: 5))
+        keepScreenshot(of: window, named: "4-stopwatch-running")
+
+        app.buttons["history.show"].click()
+        XCTAssertTrue(app.descendants(matching: .any)["history.card"].waitForExistence(timeout: 5))
+        keepScreenshot(of: window, named: "5-history")
+
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        corner.click(forDuration: 0.3, thenDragTo: corner.withOffset(CGVector(dx: -600, dy: -400)))
+        keepScreenshot(of: window, named: "6-smallest-window")
+    }
+
+    private func keepScreenshot(of window: XCUIElement, named name: String) {
+        let attachment = XCTAttachment(screenshot: window.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testActivityWithActiveSessionCannotBeDeleted() {
         let app = emptyFixtureApp()
         app.launch()
