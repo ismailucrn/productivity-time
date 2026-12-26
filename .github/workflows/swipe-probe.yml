@@ -1,0 +1,47 @@
+name: Swipe probe (temporary)
+on:
+  push:
+    branches: [claude/project-thread-sqo854]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      XCODE_ARGS: -project ProductivityTime.xcodeproj -scheme ProductivityTime -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 0b718cd, fetch-depth: 0, persist-credentials: false }
+      - name: Add the variants
+        run: |
+          python3 - <<'P'
+          import re
+          p='ProductivityTimeUITests/ProductivityTimeUITests.swift'
+          s=open(p).read()
+          i=s.index('    func testHistorySessionCanBeSwipedToDelete()')
+          j=s.index('\n    }\n',i)+7
+          body=s[i:j]
+          assert '.swipeLeft()' in body
+          extra=''
+          for name,v in [('Slow','.slow'),('Default','.default')]:
+              extra+=body.replace('testHistorySessionCanBeSwipedToDelete','testProbe'+name).replace('.swipeLeft()','.swipeLeft(velocity: %s)'%v)
+          s=s[:i]+extra+s[i:]
+          open(p,'w').write(s)
+          P
+      - name: Build
+        run: xcodebuild $XCODE_ARGS build-for-testing > /tmp/build.log 2>&1 || { grep error: /tmp/build.log; exit 1; }
+      - name: Repeat
+        run: |
+          for t in testProbeSlow testProbeDefault; do
+            xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeUITests/ProductivityTimeUITests/$t -test-iterations 20 -resultBundlePath .build/$t.xcresult > /tmp/$t.log 2>&1 || true
+            echo "RESULT $t passed $(grep -c "' passed (" /tmp/$t.log) failed $(grep -c "' failed (" /tmp/$t.log)"
+            grep "error:" /tmp/$t.log | cut -c1-300 | head -20
+          done
+      - name: Pictures of failures
+        run: |
+          for t in testProbeSlow testProbeDefault; do
+            xcrun xcresulttool export attachments --path .build/$t.xcresult --output-path .build/shots-$t --only-failures || continue
+            n=0
+            for f in .build/shots-$t/*.png; do [ -f "$f" ] || continue; n=$((n+1)); [ $n -le 3 ] || break; sips -Z 1000 -s format jpeg -s formatOptions 50 "$f" --out "$f.jpg" >/dev/null; echo "IMG $t-$n $(base64 -i "$f.jpg" | tr -d '\n')"; done
+          done
