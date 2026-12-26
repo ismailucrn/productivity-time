@@ -35,7 +35,7 @@ final class ProductivityTimeUITests: XCTestCase {
         activity.rightClick()
         let items = app.menuItems.matching(NSPredicate(format: "title == %@", title))
         XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 5))
-        return items.allElementsBoundByIndex.first(where: \.isHittable) ?? items.firstMatch
+        return items.allElementsBoundByIndex.first { $0.isHittable } ?? items.firstMatch
     }
 
     func testWorkflowControlsExposeAccessibilityIdentifiers() {
