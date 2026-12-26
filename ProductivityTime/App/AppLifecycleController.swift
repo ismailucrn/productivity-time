@@ -25,12 +25,10 @@ final class AppLifecycleController: NSObject, NSApplicationDelegate {
 
     /// A session in progress keeps the app, and so its menu bar item, alive without a window.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        probeLog("shouldTerminateAfterLastWindowClosed session=\(model?.activeSession != nil)\n" + Thread.callStackSymbols.prefix(14).joined(separator: "\n"))
-        return model?.activeSession == nil
+        model?.activeSession == nil
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        probeLog("willTerminate")
         guard let model else { return }
         do {
             try snapshotForTermination(model: model)
@@ -38,10 +36,4 @@ final class AppLifecycleController: NSObject, NSApplicationDelegate {
             model.record(error)
         }
     }
-}
-
-private func probeLog(_ text: String) {
-    let url = URL(fileURLWithPath: "/tmp/probe.txt")
-    let old = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-    try? (old + "\(Date()) \(text)\n").write(to: url, atomically: true, encoding: .utf8)
 }
