@@ -1,0 +1,32 @@
+name: Tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      XCODE_ARGS: -project ProductivityTime.xcodeproj -scheme ProductivityTime -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Show tool versions
+        run: sw_vers && xcodebuild -version
+      - name: Build
+        run: xcodebuild $XCODE_ARGS build-for-testing
+      - name: Unit tests
+        run: xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeTests
+      - name: Menu bar UI test
+        run: >-
+          xcodebuild $XCODE_ARGS test-without-building
+          -only-testing:ProductivityTimeUITests/ProductivityTimeUITests/testActiveSessionShowsAMenuBarItemThatOutlivesTheWindow
