@@ -8,8 +8,9 @@ final class ProductivityTimeUITests: XCTestCase {
         return app
     }
 
+    // The system alert does not carry over the identifiers of its buttons, so they are found by title.
     private func discardRestorableSessionIfNeeded(in app: XCUIApplication) {
-        let discard = app.buttons["restore.discard"]
+        let discard = app.sheets.buttons["Discard"]
         if discard.waitForExistence(timeout: 1) { discard.click() }
     }
 
@@ -334,12 +335,10 @@ final class ProductivityTimeUITests: XCTestCase {
         app.typeKey("q", modifierFlags: .command)
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         app.launch()
-        Thread.sleep(forTimeInterval: 3)
-        print("DEBUGTREE", app.debugDescription)
 
-        XCTAssertTrue(app.buttons["restore.resume"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["restore.discard"].exists)
-        app.buttons["restore.discard"].click()
-        XCTAssertFalse(app.buttons["restore.resume"].exists)
+        XCTAssertTrue(app.sheets.buttons["Resume"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.sheets.buttons["Discard"].exists)
+        app.sheets.buttons["Discard"].click()
+        XCTAssertFalse(app.sheets.buttons["Resume"].exists)
     }
 }
