@@ -14,7 +14,11 @@ struct ActivityDockView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
                         ForEach(model.activities) { activity in
-                            item(for: activity).id(activity.id)
+                            HStack(spacing: 2) {
+                                item(for: activity)
+                                if activity.id == model.displayedActivity?.id { actionsMenu(for: activity) }
+                            }
+                            .id(activity.id)
                         }
                     }
                 }
@@ -96,16 +100,35 @@ struct ActivityDockView: View {
             horizontalPadding: 16,
             fontSize: 15
         ))
-        .contextMenu {
-            Button(activity.isPinned ? "Unpin" : "Pin") { setPinned(activity, isPinned: !activity.isPinned) }
-            Button("Rename") { beginRename(activity) }
-            Button("Delete", role: .destructive) { activityPendingDeletion = activity }
-                .disabled(isActive)
-        }
+        .contextMenu { actions(for: activity) }
         .accessibilityLabel(activity.name.value)
         .accessibilityValue([isActive ? "Active session" : nil, activity.isPinned ? "Pinned" : nil].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(isDisplayed ? .isSelected : [])
         .accessibilityIdentifier("activity.item")
+    }
+
+    /// A visible way to the actions of the right-click menu.
+    private func actionsMenu(for activity: Activity) -> some View {
+        Menu {
+            actions(for: activity)
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(PillButtonStyle(foreground: .white, height: 36, horizontalPadding: 0))
+        .fixedSize()
+        .help("Pin, rename or delete \(activity.name.value)")
+        .accessibilityLabel("Actions for \(activity.name.value)")
+        .accessibilityIdentifier("activity.actions")
+    }
+
+    @ViewBuilder
+    private func actions(for activity: Activity) -> some View {
+        Button(activity.isPinned ? "Unpin" : "Pin") { setPinned(activity, isPinned: !activity.isPinned) }
+        Button("Rename") { beginRename(activity) }
+        Button("Delete", role: .destructive) { activityPendingDeletion = activity }
+            .disabled(activity.id == model.activeSession?.activityID)
     }
 
     private func addActivity() {

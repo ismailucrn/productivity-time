@@ -102,6 +102,15 @@ final class SwiftDataStore: SessionRepository {
         try context.save()
     }
 
+    func deleteCompletedSession(_ id: UUID) throws {
+        var descriptor = FetchDescriptor<SessionRecord>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        guard let record = try context.fetch(descriptor).first else { throw SessionRepositoryError.sessionNotFound }
+        try destinationRecords(for: id).forEach(context.delete)
+        context.delete(record)
+        try context.save()
+    }
+
     func deliveryRecords(for sessionID: UUID) throws -> [DestinationDelivery] {
         try migrateLegacyDeliveryRecordsIfNeeded()
         let descriptor = FetchDescriptor<DestinationDeliveryRecord>(

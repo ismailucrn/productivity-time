@@ -11,6 +11,7 @@ A native macOS app for tracking focused activities with a stopwatch or countdown
 - See the running or paused session in the macOS menu bar, with controls to pause, resume, or end it. Closing the window during a session keeps the app running, also after the session ends.
 - See how much time you spent today and this week, and on which activities. Choose a day of the week to see only that day.
 - Review completed sessions and their Apple Notes and Notion delivery states. Retry a failed destination without resending to the other one.
+- Delete a session from History, for example one you started by mistake. Use its trash button, a swipe to the left, or the right-click menu. Copies already in Apple Notes or Notion stay there.
 - Resume or discard a session that was paused when the app quit. A running session is saved every 15 seconds, so it also survives a crash. Time while the app is closed is not counted.
 - Receive an optional macOS notification when a timer completes.
 

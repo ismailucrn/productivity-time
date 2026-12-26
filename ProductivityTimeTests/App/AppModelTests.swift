@@ -52,6 +52,30 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.selectedActivityID, second.id)
     }
 
+    func testDeletingACompletedSessionRemovesOnlyThatSessionAndKeepsTheRunningOne() throws {
+        let repository = InMemorySessionRepository()
+        let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
+        let model = AppModel(repository: repository, clock: clock, refreshScheduler: TestRefreshScheduler(), deliveryCoordinator: RecordingDeliveryCoordinator())
+        let activity = try model.createActivity(named: "Writing")
+        for id in [UUID(), UUID()] {
+            try repository.saveCompleted(CompletedSession(id: id, activityID: activity.id, titleSnapshot: "Writing", mode: .stopwatch, duration: .seconds(5), completedAt: clock.date, deliveryState: .pending))
+        }
+        try model.refreshHistory()
+        try model.startStopwatch(for: activity.id)
+        let deleted = model.completedSessions[0].id
+        let kept = model.completedSessions[1].id
+
+        try model.deleteCompletedSession(deleted)
+
+        XCTAssertEqual(model.completedSessions.map(\.id), [kept])
+        XCTAssertNil(model.deliveryRecordsBySessionID[deleted])
+        XCTAssertNotNil(model.deliveryRecordsBySessionID[kept])
+        XCTAssertEqual(model.activeSession?.state, .running)
+        XCTAssertThrowsError(try model.deleteCompletedSession(deleted)) { error in
+            XCTAssertEqual(error as? SessionRepositoryError, .sessionNotFound)
+        }
+    }
+
     func testStartingSecondActivityWhileOneIsActiveIsRejected() throws {
         let repository = InMemorySessionRepository()
         let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
@@ -769,6 +793,11 @@ private final class InMemorySessionRepository: SessionRepository {
         jobs += DeliveryDestination.allCases.map {
             DestinationDelivery(sessionID: session.id, destination: $0, phase: .pending, errorCategory: nil, retryNotBefore: nil)
         }
+    }
+    func deleteCompletedSession(_ id: UUID) throws {
+        guard savedCompletedSessions.contains(where: { $0.id == id }) else { throw SessionRepositoryError.sessionNotFound }
+        savedCompletedSessions.removeAll { $0.id == id }
+        jobs.removeAll { $0.sessionID == id }
     }
     func completedSessions() throws -> [CompletedSession] {
         guard !shouldFailLoadingCompletedSessions else { throw TestRepositoryError.persistenceFailed }

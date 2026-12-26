@@ -55,6 +55,19 @@ enum SessionPresentation {
         mode == .timer ? "Timer" : "Stopwatch"
     }
 
+    /// Deleting a session does not reach the copies outside the app, so the question names them.
+    static func deletionMessage(for session: CompletedSession, deliveries: [DeliveryDestination: DestinationDelivery]) -> String {
+        let question = "Delete \(session.titleSnapshot), \(compactDurationText(for: session.duration))? This cannot be undone."
+        let places = DeliveryDestination.allCases.filter { destination in
+            switch deliveries[destination]?.phase {
+            case .delivering, .delivered: true
+            case .pending, .failed, nil: false
+            }
+        }.map { $0 == .appleNotes ? "Apple Notes" : "Notion" }
+        guard !places.isEmpty else { return question }
+        return "\(question) \(places.count == 1 ? "The copy" : "The copies") in \(places.joined(separator: " and ")) \(places.count == 1 ? "stays" : "stay") there."
+    }
+
     static func timerStateText(_ state: TimerState) -> String {
         switch state {
         case .idle: "Ready"

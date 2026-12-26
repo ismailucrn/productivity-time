@@ -3,6 +3,7 @@ import SwiftUI
 struct HistoryView: View {
     @EnvironmentObject private var model: AppModel
     let onClose: () -> Void
+    @State private var sessionPendingDeletion: CompletedSession?
 
     var body: some View {
         SidePanel(title: "History", identifier: "history", onClose: onClose) {
@@ -13,17 +14,42 @@ struct HistoryView: View {
                     description: Text("Completed stopwatch and timer sessions will appear here.")
                 )
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(model.completedSessions) { session in
-                            Color.panelControl.frame(height: 1)
-                            row(for: session)
+                // A list, because only its rows can be swiped.
+                List(model.completedSessions) { session in
+                    row(for: session)
+                        .overlay(alignment: .top) { Color.panelControl.frame(height: 1) }
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("Delete", role: .destructive) { sessionPendingDeletion = session }
                         }
-                    }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
                 .scrollIndicators(.never)
+                // Lines the rows up with the title, because a list adds its own margins.
+                .padding(.horizontal, -8)
                 .accessibilityIdentifier("history.list")
             }
+        }
+        .alert("Delete Session?", isPresented: Binding(get: { sessionPendingDeletion != nil }, set: { isPresented in
+            if !isPresented { sessionPendingDeletion = nil }
+        }), presenting: sessionPendingDeletion) { session in
+            Button("Delete", role: .destructive) { delete(session) }
+                .accessibilityIdentifier("history.delete.confirm")
+            Button("Cancel", role: .cancel) { sessionPendingDeletion = nil }
+        } message: { session in
+            Text(SessionPresentation.deletionMessage(for: session, deliveries: model.deliveryRecordsBySessionID[session.id] ?? [:]))
+        }
+    }
+
+    private func delete(_ session: CompletedSession) {
+        sessionPendingDeletion = nil
+        do {
+            try model.deleteCompletedSession(session.id)
+        } catch {
+            model.record(error)
         }
     }
 
@@ -42,8 +68,18 @@ struct HistoryView: View {
                         .fixedSize()
                 }
                 .font(.system(size: 17, weight: .bold))
-                Text("\(SessionPresentation.modeText(session.mode)) · \(session.completedAt, format: .dateTime.day().month().year().hour().minute())")
-                    .foregroundStyle(Color.panelSecondaryText)
+                HStack {
+                    Text("\(SessionPresentation.modeText(session.mode)) · \(session.completedAt, format: .dateTime.day().month().year().hour().minute())")
+                        .foregroundStyle(Color.panelSecondaryText)
+                    Spacer()
+                    Button { sessionPendingDeletion = session } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(PillButtonStyle(background: .panelControl, foreground: .white, height: 28, horizontalPadding: 0, fontSize: 12))
+                    .help("Delete session")
+                    .accessibilityLabel("Delete session \(session.titleSnapshot)")
+                    .accessibilityIdentifier("history.delete.\(session.id.uuidString)")
+                }
                 destinationRow(for: session, destination: .appleNotes, name: "Apple Notes")
                 destinationRow(for: session, destination: .notion, name: "Notion")
             }
@@ -51,6 +87,10 @@ struct HistoryView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 14)
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button("Delete", role: .destructive) { sessionPendingDeletion = session }
+        }
     }
 
     private func palette(for session: CompletedSession) -> ActivityPalette {
