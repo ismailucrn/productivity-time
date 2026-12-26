@@ -27,10 +27,15 @@ final class ProductivityTimeUITests: XCTestCase {
     }
 
     private func chooseMenuItem(_ title: String, for activity: XCUIElement, in app: XCUIApplication) {
+        openContextMenuItem(title, for: activity, in: app).click()
+    }
+
+    /// Skips items of the same name in the closed menus of the menu bar, such as Edit > Delete.
+    private func openContextMenuItem(_ title: String, for activity: XCUIElement, in app: XCUIApplication) -> XCUIElement {
         activity.rightClick()
-        let item = app.menuItems[title]
-        XCTAssertTrue(item.waitForExistence(timeout: 5))
-        item.click()
+        let items = app.menuItems.matching(NSPredicate(format: "title == %@", title))
+        XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 5))
+        return items.allElementsBoundByIndex.first(where: \.isHittable) ?? items.firstMatch
     }
 
     func testWorkflowControlsExposeAccessibilityIdentifiers() {
@@ -93,7 +98,8 @@ final class ProductivityTimeUITests: XCTestCase {
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
 
-        app.menuBars.menuBarItems["Productivity Time"].click()
+        // The first item is the Apple menu, and the second is the app menu.
+        app.menuBars.menuBarItems.element(boundBy: 1).click()
         app.menuItems["Settings…"].click()
 
         let notesStatus = app.descendants(matching: .any)["settings.notes.status"]
@@ -195,6 +201,7 @@ final class ProductivityTimeUITests: XCTestCase {
         keepScreenshot(of: window, named: "1-empty")
 
         for name in ["Deep Work", "Reading", "Design"] { addActivity(named: name, in: app) }
+        print("DEBUGTREE", app.debugDescription)
         activityRow(named: "Writing", in: app).click()
         app.buttons["timer.mode.timer"].click()
         keepScreenshot(of: window, named: "2-timer-setup")
@@ -239,9 +246,8 @@ final class ProductivityTimeUITests: XCTestCase {
         app.buttons["timer.primary"].click()
         XCTAssertTrue(app.buttons["timer.complete"].waitForExistence(timeout: 5))
 
-        activityRow(named: "Active", in: app).rightClick()
-        let delete = app.menuItems["Delete"]
-        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        let delete = openContextMenuItem("Delete", for: activityRow(named: "Active", in: app), in: app)
+        XCTAssertTrue(delete.isHittable)
         XCTAssertFalse(delete.isEnabled)
     }
 
