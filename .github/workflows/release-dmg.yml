@@ -1,0 +1,52 @@
+name: Release disk image (temporary)
+on:
+  push:
+    branches: [claude/project-thread-sqo854]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      SHA: d02e89a9ac4bbacfc01f54b32eb572e05ae9bb5a
+      TAG: v1.2.0
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: d02e89a9ac4bbacfc01f54b32eb572e05ae9bb5a, persist-credentials: false }
+      - name: Package
+        run: |
+          printf 'MARKETING_VERSION = 1.2\nCURRENT_PROJECT_VERSION = 3\n' > /tmp/version.xcconfig
+          XCODE_XCCONFIG_FILE=/tmp/version.xcconfig bash scripts/package-macos.sh > /tmp/package.log 2>&1 || { tail -60 /tmp/package.log; exit 1; }
+          tail -8 /tmp/package.log
+      - name: Check the app inside the disk image
+        run: |
+          mkdir /tmp/mnt /tmp/apps
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/mnt dist/ProductivityTime.dmg
+          ditto /tmp/mnt/ProductivityTime.app /tmp/apps/ProductivityTime.app
+          hdiutil detach /tmp/mnt
+          codesign --verify --deep --strict /tmp/apps/ProductivityTime.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' /tmp/apps/ProductivityTime.app/Contents/Info.plist)" = 1.2
+          open /tmp/apps/ProductivityTime.app
+          sleep 8
+          pgrep -lf /tmp/apps/ProductivityTime.app
+          echo "CHECK app from the disk image runs"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SUM=$(shasum -a 256 dist/ProductivityTime.dmg | cut -d' ' -f1)
+          cat > /tmp/notes.md <<N
+          Universal macOS disk image for Apple Silicon and Intel Macs. Open the disk image and drag ProductivityTime.app to Applications.
+
+          ## New
+
+          - Delete a session from History with its trash button, a swipe to the left, or the right-click menu.
+          - A "…" menu beside the selected activity with Pin, Rename, and Delete.
+          - The stopwatch shows its time as rings.
+
+          This build is ad hoc signed and not notarized. macOS may require approving it under System Settings > Privacy & Security.
+
+          SHA-256: $SUM
+          N
+          gh release create "$TAG" dist/ProductivityTime.dmg --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "Productivity Time 1.2.0" --notes-file /tmp/notes.md
