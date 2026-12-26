@@ -254,6 +254,7 @@ final class DeliveryCompositionTests: XCTestCase {
     func setActivityPinned(_ id: UUID, isPinned: Bool) throws {}
     func activities() throws -> [Activity] { activitiesValue }
     func saveCompleted(_ session: CompletedSession) throws { sessions.append(session); records += DeliveryDestination.allCases.map { DestinationDelivery(sessionID: session.id, destination: $0, phase: .pending, errorCategory: nil, retryNotBefore: nil) } }
+    func deleteCompletedSession(_ id: UUID) throws {}
     func completedSessions() throws -> [CompletedSession] { sessions }
     func pendingDeliverySessions() throws -> [CompletedSession] { sessions }
     func deliveryRecords(for sessionID: UUID) throws -> [DestinationDelivery] { records.filter { $0.sessionID == sessionID } }

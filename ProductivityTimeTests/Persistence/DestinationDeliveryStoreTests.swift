@@ -187,6 +187,43 @@ final class DestinationDeliveryStoreTests: XCTestCase {
         XCTAssertEqual(try store.deliveryRecords(for: session.id).first?.phase, .delivered)
     }
 
+    func testDeletingASessionRemovesItAndItsDeliveryJobsForGood() throws {
+        let session = try saveSession()
+        let kept = CompletedSession(id: UUID(), activityID: session.activityID, titleSnapshot: "Writing", mode: .stopwatch, duration: .seconds(5), completedAt: session.completedAt, deliveryState: .pending)
+        try store.saveCompleted(kept)
+
+        try store.deleteCompletedSession(session.id)
+
+        let restartedStore = try SwiftDataStore(container: container)
+        XCTAssertEqual(try restartedStore.completedSessions().map(\.id), [kept.id])
+        XCTAssertEqual(try restartedStore.deliveryRecords(for: session.id), [])
+        for destination in DeliveryDestination.allCases {
+            XCTAssertEqual(try restartedStore.pendingDeliveryRecords(for: destination, at: .now).map(\.sessionID), [kept.id])
+        }
+        XCTAssertThrowsError(try store.deleteCompletedSession(session.id)) { error in
+            XCTAssertEqual(error as? SessionRepositoryError, .sessionNotFound)
+        }
+    }
+
+    // Would fail if a delivery that ends after the deletion brought the session or its job back.
+    func testDeliveryThatEndsAfterDeletionLeavesNothingBehind() async throws {
+        let session = try saveSession()
+        let store = try XCTUnwrap(store)
+        let coordinator = DeliveryCoordinator(
+            repository: store,
+            notes: DeletingNotesSink { try store.deleteCompletedSession(session.id) },
+            notion: NotionAPIClient(),
+            notesTarget: { NotesTarget(noteName: "Test") },
+            notionConfiguration: { NotionConfiguration(dataSourceID: "") },
+            isNotionSetUp: { false }
+        )
+
+        _ = await coordinator.deliverAllPending()
+
+        XCTAssertEqual(try store.completedSessions(), [])
+        XCTAssertEqual(try store.deliveryRecords(for: session.id), [])
+    }
+
     private func saveSession() throws -> CompletedSession {
         let activity = try store.createActivity(named: ActivityName("Writing"), createdAt: Date(timeIntervalSince1970: 100))
         let session = CompletedSession(
@@ -201,4 +238,16 @@ final class DestinationDeliveryStoreTests: XCTestCase {
         try store.saveCompleted(session)
         return session
     }
+}
+
+/// Deletes the session while its delivery is on the way.
+private struct DeletingNotesSink: NotesSessionSink {
+    let delete: @MainActor @Sendable () throws -> Void
+
+    func deliver(_ session: CompletedSession, to target: NotesTarget) async throws -> DeliveryResult {
+        try await delete()
+        return .created
+    }
+
+    func testConnection(to target: NotesTarget) async throws {}
 }

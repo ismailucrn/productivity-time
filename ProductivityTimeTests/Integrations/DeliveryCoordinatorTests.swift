@@ -307,6 +307,7 @@ private final class CoordinatorRepository: SessionRepository {
     func setActivityPinned(_ id: UUID, isPinned: Bool) throws {}
     func activities() throws -> [Activity] { [] }
     func saveCompleted(_ session: CompletedSession) throws {}
+    func deleteCompletedSession(_ id: UUID) throws {}
     func completedSessions() throws -> [CompletedSession] {
         if failure == .sessionLoad { throw Failure.sessionLoad }
         return sessions

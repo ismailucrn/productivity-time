@@ -71,6 +71,21 @@ final class SessionPresentationTests: XCTestCase {
         }
     }
 
+    func testDeletionMessageNamesTheCopiesThatStay() {
+        let session = CompletedSession(id: UUID(), activityID: UUID(), titleSnapshot: "Writing", mode: .stopwatch, duration: .seconds(5), completedAt: .now, deliveryState: .pending)
+        func message(notes: DeliveryPhase, notion: DeliveryPhase) -> String {
+            let phases: [DeliveryDestination: DeliveryPhase] = [.appleNotes: notes, .notion: notion]
+            let deliveries = Dictionary(uniqueKeysWithValues: phases.map { destination, phase in
+                (destination, DestinationDelivery(sessionID: session.id, destination: destination, phase: phase, errorCategory: nil, retryNotBefore: nil))
+            })
+            return SessionPresentation.deletionMessage(for: session, deliveries: deliveries)
+        }
+
+        XCTAssertEqual(message(notes: .pending, notion: .failed), "Delete Writing, 5 sec? This cannot be undone.")
+        XCTAssertEqual(message(notes: .delivered, notion: .pending), "Delete Writing, 5 sec? This cannot be undone. The copy in Apple Notes stays there.")
+        XCTAssertEqual(message(notes: .delivered, notion: .delivering), "Delete Writing, 5 sec? This cannot be undone. The copies in Apple Notes and Notion stay there.")
+    }
+
     func testLargeClockShowsHoursOnlyWhenNeeded() {
         XCTAssertEqual(SessionPresentation.largeClockText(for: .seconds(-4)), "00:00")
         XCTAssertEqual(SessionPresentation.largeClockText(for: .seconds(1_500)), "25:00")

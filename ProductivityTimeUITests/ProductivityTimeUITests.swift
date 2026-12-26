@@ -466,6 +466,31 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["history.retry.notion.\(id)"].exists)
     }
 
+    func testHistoryDeletesASessionAfterConfirmation() {
+        let app = emptyFixtureApp()
+        app.launchArguments.append("mixed-history")
+        app.launch()
+        app.buttons["history.show"].click()
+        let delete = app.buttons["history.delete.11111111-2222-3333-4444-555555555555"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        keepScreenshot(of: app.windows.firstMatch, named: "12-history-delete")
+
+        delete.click()
+        let confirmation = app.sheets.firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        keepScreenshot(of: app.windows.firstMatch, named: "13-history-delete-question")
+        confirmation.buttons["Cancel"].click()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(delete.exists)
+
+        delete.click()
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Delete"].click()
+        XCTAssertTrue(delete.waitForNonExistence(timeout: 5))
+        // The activity itself stays.
+        XCTAssertTrue(activityRow(named: "Writing", in: app).exists)
+    }
+
     func testPausedSessionOffersRestoreThenDiscardAfterRelaunch() {
         let app = XCUIApplication()
         app.launch()
