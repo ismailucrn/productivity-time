@@ -57,6 +57,39 @@ final class SwiftDataStoreTests: XCTestCase {
         XCTAssertEqual(try reloadedStore.activities().map(\.isPinned), [true, false, false])
     }
 
+    func testActivitiesGetDifferentColorsThatSurvivePinningAndDeletion() throws {
+        let first = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
+        let second = try store.createActivity(named: ActivityName("Writing"), createdAt: Date(timeIntervalSince1970: 200))
+        let third = try store.createActivity(named: ActivityName("Planning"), createdAt: Date(timeIntervalSince1970: 300))
+        XCTAssertEqual([first, second, third].map(\.colorIndex), [0, 1, 2])
+
+        try store.setActivityPinned(third.id, isPinned: true)
+        try store.deleteActivity(first.id)
+
+        let restartedStore = try SwiftDataStore(container: container)
+        XCTAssertEqual(try restartedStore.activities().map(\.colorIndex), [2, 1])
+        let replacement = try restartedStore.createActivity(named: ActivityName("Design"), createdAt: Date(timeIntervalSince1970: 400))
+        XCTAssertEqual(replacement.colorIndex, 0)
+    }
+
+    func testActivitiesStoredBeforeColorsReceiveAPersistentColor() throws {
+        let legacyContext = ModelContext(container)
+        legacyContext.insert(ActivityRecord(id: UUID(), name: "Reading", createdAt: Date(timeIntervalSince1970: 100)))
+        legacyContext.insert(ActivityRecord(id: UUID(), name: "Writing", createdAt: Date(timeIntervalSince1970: 200)))
+        try legacyContext.save()
+
+        XCTAssertEqual(try store.activities().map(\.colorIndex), [0, 1])
+
+        let stored = try ModelContext(container).fetch(FetchDescriptor<ActivityRecord>())
+        XCTAssertEqual(Set(stored.map(\.colorIndex)), [0, 1])
+    }
+
+    func testColorsRepeatOnlyAfterAllAreUsed() {
+        XCTAssertEqual(ActivityColorAssignment.nextIndex(used: []), 0)
+        XCTAssertEqual(ActivityColorAssignment.nextIndex(used: [0, 2]), 1)
+        XCTAssertEqual(ActivityColorAssignment.nextIndex(used: Array(0..<ActivityColorAssignment.colorCount) + [0]), 1)
+    }
+
     func testDeletingActivityWithActiveSnapshotIsRejected() throws {
         let activity = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
         try store.saveActive(makeSnapshot(activity: activity))

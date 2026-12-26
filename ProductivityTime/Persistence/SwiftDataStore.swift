@@ -27,7 +27,8 @@ final class SwiftDataStore: SessionRepository {
             throw SessionRepositoryError.activityNameConflict
         }
 
-        let record = ActivityRecord(id: UUID(), name: name.value, createdAt: createdAt)
+        let colorIndex = ActivityColorAssignment.nextIndex(used: try coloredActivityRecords().compactMap(\.colorIndex))
+        let record = ActivityRecord(id: UUID(), name: name.value, createdAt: createdAt, colorIndex: colorIndex)
         context.insert(record)
         try context.save()
         return record.activity
@@ -65,9 +66,25 @@ final class SwiftDataStore: SessionRepository {
     }
 
     func activities() throws -> [Activity] {
+        let records = try coloredActivityRecords()
+        return (records.filter { $0.isPinned ?? false } + records.filter { !($0.isPinned ?? false) }).map(\.activity)
+    }
+
+    /// Stores created before activity colors have none. Saving the assigned color keeps it
+    /// stable when other activities are pinned or deleted.
+    private func coloredActivityRecords() throws -> [ActivityRecord] {
         let descriptor = FetchDescriptor<ActivityRecord>(sortBy: [SortDescriptor(\.createdAt), SortDescriptor(\.id)])
         let records = try context.fetch(descriptor)
-        return (records.filter { $0.isPinned ?? false } + records.filter { !($0.isPinned ?? false) }).map(\.activity)
+        var used = records.compactMap(\.colorIndex)
+        let uncolored = records.filter { $0.colorIndex == nil }
+        guard !uncolored.isEmpty else { return records }
+        for record in uncolored {
+            let index = ActivityColorAssignment.nextIndex(used: used)
+            record.colorIndex = index
+            used.append(index)
+        }
+        try context.save()
+        return records
     }
 
     func saveCompleted(_ session: CompletedSession) throws {

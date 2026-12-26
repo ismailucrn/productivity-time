@@ -23,18 +23,14 @@ final class ProductivityTimeUITests: XCTestCase {
     }
 
     private func activityRow(named name: String, in app: XCUIApplication) -> XCUIElement {
-        app.tables["activity.table"].cells.containing(.staticText, identifier: name).firstMatch
+        app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "activity.item", name)).firstMatch
     }
 
-    private func mainWindow(in app: XCUIApplication) -> XCUIElement {
-        app.windows.allElementsBoundByIndex.max { first, second in
-            first.frame.width * first.frame.height < second.frame.width * second.frame.height
-        } ?? app.windows.firstMatch
-    }
-
-    private func clickHistoryBackdrop(in app: XCUIApplication) {
-        let window = mainWindow(in: app)
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).click()
+    private func chooseMenuItem(_ title: String, for activity: XCUIElement, in app: XCUIApplication) {
+        activity.rightClick()
+        let item = app.menuItems[title]
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.click()
     }
 
     func testWorkflowControlsExposeAccessibilityIdentifiers() {
@@ -46,7 +42,7 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["timer.primary"].exists)
         XCTAssertTrue(app.buttons["history.show"].exists)
         addActivity(named: "Controls \(UUID().uuidString)", in: app)
-        XCTAssertTrue(app.segmentedControls["timer.mode"].exists)
+        XCTAssertTrue(app.buttons["timer.mode.timer"].exists)
         app.buttons["timer.primary"].click()
         XCTAssertTrue(app.buttons["timer.complete"].exists)
         app.buttons["timer.discard"].click()
@@ -62,7 +58,7 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["settings.show"].exists)
     }
 
-    func testHistorySheetKeepsOpenForContentClickAndClosesWhenBackdropIsClicked() {
+    func testHistoryPanelKeepsOpenForContentClickAndClosesFromItsButton() {
         let app = emptyFixtureApp()
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
@@ -71,15 +67,10 @@ final class ProductivityTimeUITests: XCTestCase {
         let history = app.descendants(matching: .any)["history.card"]
         XCTAssertTrue(history.waitForExistence(timeout: 5))
 
-        let mainWindow = mainWindow(in: app)
-        XCTAssertTrue(mainWindow.waitForExistence(timeout: 5))
-        XCTAssertLessThanOrEqual(history.frame.width, mainWindow.frame.width)
-        XCTAssertLessThanOrEqual(history.frame.height, mainWindow.frame.height)
-
         history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         XCTAssertTrue(history.exists)
 
-        clickHistoryBackdrop(in: app)
+        app.buttons["history.close"].click()
         XCTAssertTrue(history.waitForNonExistence(timeout: 5))
     }
 
@@ -143,73 +134,69 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(app.menuItems["Delete"].exists)
     }
 
-    func testRightSwipePinsAndUnpinsActivity() {
+    func testContextMenuPinsAndUnpinsActivity() {
         let app = emptyFixtureApp()
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
-        let firstName = "First \(UUID().uuidString)"
-        let pinnedName = "Pinned \(UUID().uuidString)"
-        addActivity(named: firstName, in: app)
-        addActivity(named: pinnedName, in: app)
+        addActivity(named: "First", in: app)
+        addActivity(named: "Second", in: app)
+        let first = activityRow(named: "First", in: app)
+        let second = activityRow(named: "Second", in: app)
+        XCTAssertLessThan(first.frame.minX, second.frame.minX)
 
-        let pinnedActivity = activityRow(named: pinnedName, in: app)
-        XCTAssertTrue(pinnedActivity.waitForExistence(timeout: 5))
-        pinnedActivity.swipeRight()
-        let pin = app.buttons["Pin"]
-        XCTAssertTrue(pin.waitForExistence(timeout: 5))
-        XCTAssertTrue(pin.isHittable)
-        pin.click()
+        chooseMenuItem("Pin", for: second, in: app)
+        XCTAssertLessThan(second.frame.minX, first.frame.minX)
 
-        XCTAssertLessThan(activityRow(named: pinnedName, in: app).frame.minY, activityRow(named: firstName, in: app).frame.minY)
-        activityRow(named: pinnedName, in: app).swipeRight()
-        let unpin = app.buttons["Unpin"]
-        XCTAssertTrue(unpin.waitForExistence(timeout: 5))
-        XCTAssertTrue(unpin.isHittable)
-        unpin.click()
-        XCTAssertLessThan(activityRow(named: firstName, in: app).frame.minY, activityRow(named: pinnedName, in: app).frame.minY)
-        let repinnedActivity = activityRow(named: pinnedName, in: app)
-        XCTAssertTrue(repinnedActivity.waitForExistence(timeout: 5))
+        chooseMenuItem("Unpin", for: second, in: app)
+        XCTAssertLessThan(first.frame.minX, second.frame.minX)
     }
 
-    func testLeftSwipeDeleteShowsExistingConfirmationBeforeRemovingActivity() {
+    func testDeleteAsksForConfirmationBeforeRemovingActivity() {
         let app = emptyFixtureApp()
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
-        let name = "Delete by Swipe \(UUID().uuidString)"
-        addActivity(named: name, in: app)
+        addActivity(named: "Delete Me", in: app)
+        let activity = activityRow(named: "Delete Me", in: app)
 
-        let activity = activityRow(named: name, in: app)
-        XCTAssertTrue(activity.waitForExistence(timeout: 5))
-        activity.swipeLeft()
-        let delete = app.buttons["Delete"]
-        XCTAssertTrue(delete.waitForExistence(timeout: 5))
-        XCTAssertTrue(delete.isHittable)
-        delete.click()
-
+        chooseMenuItem("Delete", for: activity, in: app)
         let confirmation = app.sheets.firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
-        XCTAssertTrue(confirmation.buttons["Cancel"].exists)
         confirmation.buttons["Cancel"].click()
-        XCTAssertTrue(activityRow(named: name, in: app).exists)
+        XCTAssertTrue(activity.exists)
+
+        chooseMenuItem("Delete", for: activity, in: app)
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Delete"].click()
+        XCTAssertTrue(activity.waitForNonExistence(timeout: 5))
     }
 
-    func testLeftSwipeOnActiveActivityDoesNotExposeDeleteOrDeleteConfirmation() {
+    func testTypedDurationIsUsedWithoutPressingReturn() {
         let app = emptyFixtureApp()
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
-        let name = "Active \(UUID().uuidString)"
-        addActivity(named: name, in: app)
+        addActivity(named: "Custom", in: app)
+        app.buttons["timer.mode.timer"].click()
 
+        let duration = app.textFields["timer.duration"]
+        XCTAssertTrue(duration.waitForExistence(timeout: 5))
+        duration.doubleClick()
+        duration.typeText("27")
+
+        XCTAssertTrue(app.staticTexts["27 min timer"].waitForExistence(timeout: 5))
+    }
+
+    func testActivityWithActiveSessionCannotBeDeleted() {
+        let app = emptyFixtureApp()
+        app.launch()
+        discardRestorableSessionIfNeeded(in: app)
+        addActivity(named: "Active", in: app)
         app.buttons["timer.primary"].click()
         XCTAssertTrue(app.buttons["timer.complete"].waitForExistence(timeout: 5))
 
-        let activeActivity = activityRow(named: name, in: app)
-        XCTAssertTrue(activeActivity.waitForExistence(timeout: 5))
-        activeActivity.swipeLeft()
-
-        XCTAssertFalse(app.buttons["Delete"].exists)
-        XCTAssertFalse(app.alerts["Delete Activity?"].exists)
-        XCTAssertTrue(activityRow(named: name, in: app).exists)
+        activityRow(named: "Active", in: app).rightClick()
+        let delete = app.menuItems["Delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        XCTAssertFalse(delete.isEnabled)
     }
 
     func testTimerPanelExplainsEmptyStateAndContextualActions() {
@@ -217,11 +204,11 @@ final class ProductivityTimeUITests: XCTestCase {
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
 
-        XCTAssertTrue(app.otherElements["timer.empty"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["timer.empty"].exists)
         XCTAssertFalse(app.buttons["timer.primary"].isEnabled)
 
         addActivity(named: "Writing \(UUID().uuidString)", in: app)
-        XCTAssertTrue(app.segmentedControls["timer.mode"].exists)
+        XCTAssertTrue(app.buttons["timer.mode.timer"].exists)
         XCTAssertTrue(app.buttons["timer.primary"].isEnabled)
         app.buttons["timer.primary"].click()
         XCTAssertTrue(app.buttons["timer.complete"].exists)
@@ -248,7 +235,7 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["timer.primary"].label == "Resume")
         app.buttons["timer.complete"].click()
         app.buttons["history.show"].click()
-        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["history.card"].staticTexts[title].waitForExistence(timeout: 5))
     }
 
     func testTimerCancelDoesNotAddHistoryEntry() {
@@ -257,12 +244,14 @@ final class ProductivityTimeUITests: XCTestCase {
         discardRestorableSessionIfNeeded(in: app)
         let title = "Timer Cancel \(UUID().uuidString)"
         addActivity(named: title, in: app)
-        app.segmentedControls["timer.mode"].buttons["Timer"].click()
-        XCTAssertTrue(app.steppers["timer.duration"].exists)
+        app.buttons["timer.mode.timer"].click()
+        XCTAssertTrue(app.textFields["timer.duration"].exists)
         app.buttons["timer.primary"].click()
         app.buttons["timer.cancel"].click()
         app.buttons["history.show"].click()
-        XCTAssertFalse(app.staticTexts[title].waitForExistence(timeout: 1))
+        let history = app.descendants(matching: .any)["history.card"]
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        XCTAssertFalse(history.staticTexts[title].waitForExistence(timeout: 1))
     }
 
     func testMixedHistoryShowsIndependentStatusAndOnlyFailedRetry() {

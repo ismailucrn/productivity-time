@@ -70,4 +70,50 @@ final class SessionPresentationTests: XCTestCase {
             XCTAssertEqual(presentation.canRetry, canRetry)
         }
     }
+
+    func testLargeClockShowsHoursOnlyWhenNeeded() {
+        XCTAssertEqual(SessionPresentation.largeClockText(for: .seconds(-4)), "00:00")
+        XCTAssertEqual(SessionPresentation.largeClockText(for: .seconds(1_500)), "25:00")
+        XCTAssertEqual(SessionPresentation.largeClockText(for: .seconds(3_599)), "59:59")
+        XCTAssertEqual(SessionPresentation.largeClockText(for: .seconds(3_661)), "1:01:01")
+    }
+
+    func testTimerFillsOverItsConfiguredDuration() {
+        XCTAssertEqual(TimerPanelPresentation.fillLevel(mode: .timer, displayed: .seconds(1_500), configured: .seconds(1_500)), 0)
+        XCTAssertEqual(TimerPanelPresentation.fillLevel(mode: .timer, displayed: .seconds(375), configured: .seconds(1_500)), 0.75)
+        XCTAssertEqual(TimerPanelPresentation.fillLevel(mode: .timer, displayed: .zero, configured: .seconds(1_500)), 1)
+        XCTAssertEqual(TimerPanelPresentation.fillLevel(mode: .timer, displayed: .seconds(10), configured: nil), 0)
+    }
+
+    func testStopwatchFillsOncePerHour() {
+        XCTAssertEqual(TimerPanelPresentation.fillLevel(mode: .stopwatch, displayed: .seconds(1_800), configured: nil), 0.5)
+        XCTAssertEqual(TimerPanelPresentation.fillLevel(mode: .stopwatch, displayed: .seconds(4_500), configured: nil), 0.25)
+    }
+
+    func testMinutesStayWithinTheSupportedRange() {
+        XCTAssertEqual(TimerPanelPresentation.clampedMinutes(0), 1)
+        XCTAssertEqual(TimerPanelPresentation.clampedMinutes(27), 27)
+        XCTAssertEqual(TimerPanelPresentation.clampedMinutes(9_999), 1_440)
+    }
+
+    func testEveryPaletteKeepsTextReadableOnBothBackgrounds() {
+        XCTAssertEqual(ActivityPalette.all.count, ActivityColorAssignment.colorCount)
+        for palette in ActivityPalette.all + [.neutral] {
+            XCTAssertGreaterThanOrEqual(contrast(palette.ink, palette.ground), 7)
+            XCTAssertGreaterThanOrEqual(contrast(palette.ink, palette.fill), 7)
+        }
+    }
+
+    private func contrast(_ first: UInt32, _ second: UInt32) -> Double {
+        let values = [luminance(first), luminance(second)].sorted()
+        return (values[1] + 0.05) / (values[0] + 0.05)
+    }
+
+    private func luminance(_ hex: UInt32) -> Double {
+        func channel(_ shift: UInt32) -> Double {
+            let value = Double((hex >> shift) & 0xFF) / 255
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
 }

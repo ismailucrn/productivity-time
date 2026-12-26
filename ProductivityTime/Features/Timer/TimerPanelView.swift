@@ -4,92 +4,45 @@ import SwiftUI
 
 struct TimerPanelView: View {
     @EnvironmentObject private var model: AppModel
+    let palette: ActivityPalette
+    @Binding var showingHistory: Bool
     @State private var isTimerMode = false
     @State private var minutes = 25
+    @State private var minutesText = "25"
     @StateObject private var windowVisibility = WindowVisibilityObserver()
 
     var body: some View {
-        VStack(spacing: 18) {
-            if selectedActivity == nil && model.activeSession == nil {
-                ContentUnavailableView(
-                    "Choose an Activity",
-                    systemImage: "cursorarrow.click.2",
-                    description: Text("Select or add an activity in the sidebar to begin.")
-                )
-                .accessibilityIdentifier("timer.empty")
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Spacer(minLength: 8)
+            if model.displayedActivity == nil && model.activeSession == nil {
+                emptyState
             } else {
-                Text(model.activeSession?.title ?? selectedActivity?.name.value ?? "")
-                    .font(.title2.weight(.semibold))
-                Text(SessionPresentation.clockText(for: model.displayedDuration))
-                    .font(.system(size: 56, weight: .medium, design: .monospaced))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .accessibilityIdentifier("timer.duration.display")
-                if let activeSession = model.activeSession {
-                    Text(SessionPresentation.timerStateText(activeSession.state))
-                        .foregroundStyle(.secondary)
-                    if activeSession.mode == .stopwatch {
-                        Text("Complete to record this session. Discard to cancel without saving.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
+                VStack(alignment: .leading, spacing: 8) {
+                    title
+                    clock
                 }
-
-                HStack {
-                    Spacer(minLength: 0)
-                    Picker("Mode", selection: $isTimerMode) {
-                        Text("Stopwatch").tag(false)
-                        Text("Timer").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .accessibilityIdentifier("timer.mode")
-                    .disabled(model.activeSession != nil)
-                    Spacer(minLength: 0)
-                }
-
-                if isTimerMode {
-                    Stepper("Duration: \(minutes) minutes", value: $minutes, in: 1...1_440)
-                        .accessibilityIdentifier("timer.duration")
-                        .disabled(model.activeSession != nil)
-                    HStack {
-                        ForEach([5, 25, 50], id: \.self) { preset in
-                            Button {
-                                minutes = preset
-                            } label: {
-                                Label("\(preset) minutes", systemImage: minutes == preset ? "checkmark.circle.fill" : "circle")
-                            }
-                            .accessibilityLabel(minutes == preset ? "\(preset) minutes, selected" : "\(preset) minutes")
-                            .disabled(model.activeSession != nil)
-                        }
-                    }
-                }
+                .layoutPriority(1)
             }
-            HStack {
-                Button(primaryTitle) { primaryAction() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("timer.primary")
-                    .disabled(model.activeSession == nil && model.selectedActivityID == nil)
-                if model.activeSession?.mode == .stopwatch {
-                    Button("Complete Session") { perform { try model.reset() } }
-                        .accessibilityIdentifier("timer.complete")
-                    Button("Discard", role: .destructive) { perform { try model.cancel() } }
-                        .accessibilityIdentifier("timer.discard")
-                } else if model.activeSession?.mode == .timer {
-                    Button("Cancel Timer", role: .destructive) { perform { try model.cancel() } }
-                        .accessibilityIdentifier("timer.cancel")
-                }
+            controls
+                .padding(.top, 12)
+            if model.activeSession?.mode == .stopwatch {
+                Text("Complete to record this session. Discard to cancel without saving.")
+                    .font(.system(size: 13, weight: .medium))
+                    .padding(.top, 12)
             }
             if let error = model.lastError {
-                Text(error)
-                    .foregroundStyle(.red)
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(12)
+                    .background(translucent, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.top, 12)
                     .accessibilityIdentifier("timer.error")
             }
+            Spacer(minLength: 16)
         }
-        .padding(32)
+        .padding(.horizontal, 48)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(WindowVisibilityAttachment(observer: windowVisibility))
         .onAppear {
             windowVisibility.bind(model: model)
@@ -101,9 +54,193 @@ struct TimerPanelView: View {
         .onDisappear { windowVisibility.stop() }
     }
 
-    private var selectedActivity: Activity? {
-        guard let selectedActivityID = model.selectedActivityID else { return nil }
-        return model.activities.first { $0.id == selectedActivityID }
+    private var ink: Color { Color(hex: palette.ink) }
+    private var translucent: Color { .white.opacity(0.55) }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Spacer()
+            HStack(spacing: 2) {
+                modeButton("Stopwatch", isTimer: false)
+                modeButton("Timer", isTimer: true)
+            }
+            .padding(3)
+            .background(translucent, in: Capsule())
+            .disabled(model.activeSession != nil)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Mode")
+            .accessibilityIdentifier("timer.mode")
+
+            Button { showingHistory.toggle() } label: {
+                Image(systemName: "clock.arrow.circlepath")
+            }
+            .buttonStyle(PillButtonStyle(background: translucent, foreground: ink, height: 44, horizontalPadding: 0))
+            .help("History")
+            .accessibilityLabel("History")
+            .accessibilityIdentifier("history.show")
+        }
+        .padding(.top, 6)
+        .padding(.trailing, -28)
+    }
+
+    private func modeButton(_ title: String, isTimer: Bool) -> some View {
+        let isSelected = isTimerMode == isTimer
+        return Button(title) { isTimerMode = isTimer }
+            .buttonStyle(PillButtonStyle(
+                background: isSelected ? .panel : .clear,
+                foreground: isSelected ? .white : .panel,
+                height: 38,
+                horizontalPadding: 18,
+                fontSize: 14
+            ))
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityIdentifier(isTimer ? "timer.mode.timer" : "timer.mode.stopwatch")
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Choose an Activity")
+                .font(.system(size: 52, weight: .heavy).width(.expanded))
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+            Text("Select or add an activity below to begin.")
+                .font(.system(size: 18, weight: .semibold))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("timer.empty")
+    }
+
+    private var title: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Text(model.activeSession?.title ?? model.displayedActivity?.name.value ?? "")
+                .font(.system(size: 34, weight: .heavy).width(.expanded))
+                .lineLimit(1)
+                .accessibilityIdentifier("timer.title")
+            statusText
+                .font(.system(size: 18, weight: .semibold))
+                .fixedSize()
+                .accessibilityIdentifier("timer.status")
+        }
+    }
+
+    private var statusText: Text {
+        guard let session = model.activeSession else {
+            return Text(isTimerMode ? "\(minutes) min timer" : "Stopwatch")
+        }
+        guard session.mode == .timer, session.state == .running else {
+            return Text(SessionPresentation.timerStateText(session.state))
+        }
+        // Presentation only: the engine decides when the timer completes.
+        let end = Date.now.addingTimeInterval(model.displayedDuration.timeInterval)
+        return Text("Ends at \(end, format: .dateTime.hour().minute())")
+    }
+
+    private var clock: some View {
+        let text = SessionPresentation.largeClockText(for: clockDuration)
+        return GeometryReader { proxy in
+            // The divisors are the approximate width of the text in ems.
+            let size = min(280, proxy.size.height, proxy.size.width / (text.count > 5 ? 4.9 : 3.7))
+            Text(text)
+                .font(.system(size: max(40, size), weight: .heavy).width(.expanded))
+                .monospacedDigit()
+                .tracking(-0.03 * size)
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
+                .accessibilityIdentifier("timer.duration.display")
+        }
+        .frame(minHeight: 90, maxHeight: 250)
+    }
+
+    /// Before a timer starts, the clock shows the duration it is set to.
+    private var clockDuration: Duration {
+        model.activeSession == nil && isTimerMode ? .seconds(minutes * 60) : model.displayedDuration
+    }
+
+    private var controls: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) { controlGroups }
+            VStack(alignment: .leading, spacing: 12) { controlGroups }
+        }
+    }
+
+    @ViewBuilder
+    private var controlGroups: some View {
+        Button(action: primaryAction) {
+            HStack(spacing: 10) {
+                Image(systemName: model.activeSession?.state == .running ? "pause.fill" : "play.fill")
+                Text(primaryTitle)
+            }
+            .frame(minWidth: 96)
+        }
+        .buttonStyle(PillButtonStyle(background: ink, foreground: .white, height: 60, horizontalPadding: 28, fontSize: 19))
+        .accessibilityLabel(primaryTitle)
+        .accessibilityIdentifier("timer.primary")
+        .disabled(model.activeSession == nil && model.selectedActivityID == nil)
+
+        if model.activeSession?.mode == .stopwatch {
+            HStack(spacing: 6) {
+                Button("Complete Session") { perform { try model.reset() } }
+                    .buttonStyle(PillButtonStyle(background: translucent, foreground: ink, height: 52))
+                    .accessibilityIdentifier("timer.complete")
+                Button("Discard", role: .destructive) { perform { try model.cancel() } }
+                    .buttonStyle(PillButtonStyle(foreground: ink, height: 52))
+                    .accessibilityIdentifier("timer.discard")
+            }
+        } else if model.activeSession?.mode == .timer {
+            Button("Cancel Timer", role: .destructive) { perform { try model.cancel() } }
+                .buttonStyle(PillButtonStyle(foreground: ink, height: 52))
+                .accessibilityIdentifier("timer.cancel")
+        } else if isTimerMode {
+            HStack(spacing: 6) {
+                ForEach([5, 25, 50], id: \.self) { preset in
+                    Button("\(preset) min") { minutes = preset }
+                        .buttonStyle(PillButtonStyle(
+                            background: minutes == preset ? .panel : .clear,
+                            foreground: minutes == preset ? .white : ink,
+                            horizontalPadding: 16
+                        ))
+                        .accessibilityLabel(minutes == preset ? "\(preset) minutes, selected" : "\(preset) minutes")
+                }
+            }
+            customDuration
+        }
+    }
+
+    private var customDuration: some View {
+        HStack(spacing: 4) {
+            durationStep("minus", label: "Shorter", change: -1)
+            // Bound to text so that Start uses what is typed, without waiting for Return.
+            TextField("Minutes", text: $minutesText)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.center)
+                .font(.system(size: 16, weight: .bold))
+                .monospacedDigit()
+                .frame(width: 48)
+                .accessibilityLabel("Duration in minutes")
+                .accessibilityIdentifier("timer.duration")
+            durationStep("plus", label: "Longer", change: 1)
+        }
+        .background(translucent, in: Capsule())
+        .onAppear { minutesText = String(minutes) }
+        .onChange(of: minutesText) { _, text in
+            guard let value = Int(text) else { return }
+            minutes = TimerPanelPresentation.clampedMinutes(value)
+            if minutes != value { minutesText = String(minutes) }
+        }
+        .onChange(of: minutes) { _, value in
+            if Int(minutesText) != value { minutesText = String(value) }
+        }
+    }
+
+    private func durationStep(_ systemImage: String, label: String, change: Int) -> some View {
+        Button { minutes = TimerPanelPresentation.clampedMinutes(minutes + change) } label: {
+            Image(systemName: systemImage)
+        }
+        .buttonStyle(PillButtonStyle(foreground: ink, horizontalPadding: 0))
+        .buttonRepeatBehavior(.enabled)
+        .help(label)
+        .accessibilityLabel(label)
     }
 
     private var primaryTitle: String {
