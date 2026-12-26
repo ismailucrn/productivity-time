@@ -25,7 +25,7 @@ struct TimerPanelView: View {
                 .layoutPriority(1)
             }
             controls
-                .padding(.top, 12)
+                .padding(.top, model.displayedActivity == nil ? 28 : 12)
             if model.activeSession?.mode == .stopwatch {
                 Text("Complete to record this session. Discard to cancel without saving.")
                     .font(.system(size: 13, weight: .medium))

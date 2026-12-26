@@ -39,7 +39,7 @@ final class ProductivityTimeUITests: XCTestCase {
     }
 
     func testWorkflowControlsExposeAccessibilityIdentifiers() {
-        let app = XCUIApplication()
+        let app = emptyFixtureApp()
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
 
@@ -55,7 +55,7 @@ final class ProductivityTimeUITests: XCTestCase {
     }
 
     func testMainToolbarKeepsHistoryAndLeavesSettingsToTheAppMenu() {
-        let app = XCUIApplication()
+        let app = emptyFixtureApp()
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
 
@@ -94,13 +94,15 @@ final class ProductivityTimeUITests: XCTestCase {
     }
 
     func testSettingsExposeNonSecretConnectionAndNotificationStatusIdentifiers() {
-        let app = XCUIApplication()
+        let app = emptyFixtureApp()
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
 
         // The first item is the Apple menu, and the second is the app menu.
         app.menuBars.menuBarItems.element(boundBy: 1).click()
         app.menuItems["Settings…"].click()
+        Thread.sleep(forTimeInterval: 2)
+        print("DEBUGTREE", app.windows.allElementsBoundByIndex.map { $0.debugDescription }.joined())
 
         let notesStatus = app.descendants(matching: .any)["settings.notes.status"]
         let notionStatus = app.descendants(matching: .any)["settings.notion.status"]
@@ -125,7 +127,7 @@ final class ProductivityTimeUITests: XCTestCase {
     }
 
     func testActivityContextMenuOffersRenameAndDelete() {
-        let app = XCUIApplication()
+        let app = emptyFixtureApp()
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
         let name = "Manage \(UUID().uuidString)"
@@ -201,7 +203,6 @@ final class ProductivityTimeUITests: XCTestCase {
         keepScreenshot(of: window, named: "1-empty")
 
         for name in ["Deep Work", "Reading", "Design"] { addActivity(named: name, in: app) }
-        print("DEBUGTREE", app.debugDescription)
         activityRow(named: "Writing", in: app).click()
         app.buttons["timer.mode.timer"].click()
         keepScreenshot(of: window, named: "2-timer-setup")
@@ -252,7 +253,7 @@ final class ProductivityTimeUITests: XCTestCase {
     }
 
     func testTimerPanelExplainsEmptyStateAndContextualActions() {
-        let app = XCUIApplication()
+        let app = emptyFixtureApp()
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
 
@@ -269,14 +270,14 @@ final class ProductivityTimeUITests: XCTestCase {
     }
 
     func testActivityCreationAndKeyboardFocus() {
-        let app = XCUIApplication()
+        let app = emptyFixtureApp()
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
         addActivity(named: "Writing \(UUID().uuidString)", in: app)
     }
 
     func testStopwatchPauseAndResetAddsOneHistoryEntry() {
-        let app = XCUIApplication()
+        let app = emptyFixtureApp()
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
         let title = "Pause Reset \(UUID().uuidString)"
@@ -291,7 +292,7 @@ final class ProductivityTimeUITests: XCTestCase {
     }
 
     func testTimerCancelDoesNotAddHistoryEntry() {
-        let app = XCUIApplication()
+        let app = emptyFixtureApp()
         app.launch()
         discardRestorableSessionIfNeeded(in: app)
         let title = "Timer Cancel \(UUID().uuidString)"
@@ -326,7 +327,9 @@ final class ProductivityTimeUITests: XCTestCase {
         addActivity(named: "Restore \(UUID().uuidString)", in: app)
         app.buttons["timer.primary"].click()
         app.buttons["timer.primary"].click()
-        app.terminate()
+        // A normal quit, because the app saves its paused session when it terminates gracefully.
+        app.typeKey("q", modifierFlags: .command)
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         app.launch()
 
         XCTAssertTrue(app.buttons["restore.resume"].waitForExistence(timeout: 5))
