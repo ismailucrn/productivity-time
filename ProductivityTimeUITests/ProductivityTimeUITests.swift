@@ -26,6 +26,11 @@ final class ProductivityTimeUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "activity.item", name)).firstMatch
     }
 
+    /// macOS exposes the text of a static text as its value, and leaves its label empty.
+    private func text(of element: XCUIElement) -> String {
+        element.label.isEmpty ? element.value as? String ?? "" : element.label
+    }
+
     private func chooseMenuItem(_ title: String, for activity: XCUIElement, in app: XCUIApplication) {
         openContextMenuItem(title, for: activity, in: app).click()
     }
@@ -101,8 +106,6 @@ final class ProductivityTimeUITests: XCTestCase {
         // The first item is the Apple menu, and the second is the app menu.
         app.menuBars.menuBarItems.element(boundBy: 1).click()
         app.menuItems["Settings…"].click()
-        Thread.sleep(forTimeInterval: 2)
-        print("DEBUGTREE", app.windows.allElementsBoundByIndex.map { $0.debugDescription }.joined())
 
         let notesStatus = app.descendants(matching: .any)["settings.notes.status"]
         let notionStatus = app.descendants(matching: .any)["settings.notion.status"]
@@ -110,9 +113,9 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(notesStatus.waitForExistence(timeout: 5))
         XCTAssertTrue(notionStatus.exists)
         XCTAssertTrue(notificationStatus.exists)
-        XCTAssertEqual(notesStatus.label, "Not tested")
-        XCTAssertEqual(notionStatus.label, "Not tested")
-        XCTAssertTrue(["Not requested", "Allowed", "Denied"].contains(notificationStatus.label))
+        XCTAssertEqual(text(of: notesStatus), "Not tested")
+        XCTAssertEqual(text(of: notionStatus), "Not tested")
+        XCTAssertTrue(["Not requested", "Allowed", "Denied"].contains(text(of: notificationStatus)))
 
         let token = "ui-test-token-must-not-appear-in-status"
         let dataSourceResponseBody = #"{"object":"data_source","id":"ui-test"}"#
@@ -121,7 +124,7 @@ final class ProductivityTimeUITests: XCTestCase {
         app.descendants(matching: .any)["settings.notion.dataSource"].click()
         app.typeText(dataSourceResponseBody)
 
-        let statusLabels = [notesStatus.label, notionStatus.label, notificationStatus.label].joined(separator: " ")
+        let statusLabels = [text(of: notesStatus), text(of: notionStatus), text(of: notificationStatus)].joined(separator: " ")
         XCTAssertFalse(statusLabels.contains(token))
         XCTAssertFalse(statusLabels.contains(dataSourceResponseBody))
     }
@@ -314,8 +317,8 @@ final class ProductivityTimeUITests: XCTestCase {
         app.buttons["history.show"].click()
         let id = "11111111-2222-3333-4444-555555555555"
 
-        XCTAssertEqual(app.descendants(matching: .any)["history.status.appleNotes.\(id)"].label, "Apple Notes delivery status: Delivered")
-        XCTAssertEqual(app.descendants(matching: .any)["history.status.notion.\(id)"].label, "Notion delivery status: Failed")
+        XCTAssertEqual(text(of: app.descendants(matching: .any)["history.status.appleNotes.\(id)"]), "Apple Notes delivery status: Delivered")
+        XCTAssertEqual(text(of: app.descendants(matching: .any)["history.status.notion.\(id)"]), "Notion delivery status: Failed")
         XCTAssertFalse(app.buttons["history.retry.appleNotes.\(id)"].exists)
         XCTAssertTrue(app.buttons["history.retry.notion.\(id)"].exists)
     }
@@ -331,6 +334,8 @@ final class ProductivityTimeUITests: XCTestCase {
         app.typeKey("q", modifierFlags: .command)
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         app.launch()
+        Thread.sleep(forTimeInterval: 3)
+        print("DEBUGTREE", app.debugDescription)
 
         XCTAssertTrue(app.buttons["restore.resume"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["restore.discard"].exists)

@@ -29,11 +29,13 @@ struct TimerPanelView: View {
             if model.activeSession?.mode == .stopwatch {
                 Text("Complete to record this session. Discard to cancel without saving.")
                     .font(.system(size: 13, weight: .medium))
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
             }
             if let error = model.lastError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 13, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(12)
                     .background(translucent, in: RoundedRectangle(cornerRadius: 14))
                     .padding(.top, 12)

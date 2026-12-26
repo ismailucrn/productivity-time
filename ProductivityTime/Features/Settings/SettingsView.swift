@@ -60,7 +60,6 @@ struct SettingsView: View {
         }
         .padding()
         .frame(width: 440)
-        .accessibilityIdentifier("settings.view")
         .onAppear {
             notesTargetName = model.notesTargetName
             notionDataSourceID = model.notionDataSourceID
