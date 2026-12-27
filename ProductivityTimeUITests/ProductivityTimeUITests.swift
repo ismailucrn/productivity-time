@@ -305,6 +305,7 @@ final class ProductivityTimeUITests: XCTestCase {
             action()
             Thread.sleep(forTimeInterval: 4)
         }
+        Thread.sleep(forTimeInterval: 20)
         step("writing") { activityRow(named: "Writing", in: app).click() }
         step("deepwork") { activityRow(named: "Deep Work", in: app).click() }
         step("timer") { app.buttons["timer.mode.timer"].click() }
@@ -318,6 +319,11 @@ final class ProductivityTimeUITests: XCTestCase {
         step("day") { app.buttons["summary.day.today"].click() }
         step("history") { app.buttons["history.show"].click() }
         step("complete") { app.buttons["timer.complete"].click() }
+        let row = app.descendants(matching: .any)["history.card"].staticTexts["Writing"]
+        chooseMenuItem("Delete", for: row, in: app)
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 2)
+        step("delete") { app.sheets.firstMatch.buttons["Delete"].click() }
         step("editor") { app.buttons["history.add"].click() }
         step("added") { app.buttons["session-editor.save"].click() }
         step("close") { app.buttons["history.close"].click() }

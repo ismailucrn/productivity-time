@@ -35,7 +35,7 @@ jobs:
           if len(ms)<3: ms=[(fs[-14],'x'),(fs[-1],'y')]
           for (t,n),nx in zip(ms,ms[1:]):
               c=[f for f in fs if int(t)<=f<int(nx[0])]
-              for f in c[:14]:
+              for f in c[:18]:
                   subprocess.run(['sips','-Z','900','-s','formatOptions','45',f'f/{f}.jpg','--out','o.jpg'],stdout=subprocess.DEVNULL)
                   print('IMG',n,f-int(t),base64.b64encode(open('o.jpg','rb').read()).decode())
           PY
