@@ -93,18 +93,8 @@ struct HistoryView: View {
                         .fixedSize()
                 }
                 .font(.system(size: 17, weight: .bold))
-                HStack {
-                    Text("\(SessionPresentation.modeText(session.mode)) · \(session.completedAt, format: .dateTime.day().month().year().hour().minute())")
-                        .foregroundStyle(Color.panelSecondaryText)
-                    Spacer()
-                    Button { sessionPendingDeletion = session } label: {
-                        Image(systemName: "trash")
-                    }
-                    .buttonStyle(PillButtonStyle(background: .panelControl, foreground: .white, height: 28, horizontalPadding: 0, fontSize: 12))
-                    .help("Delete session")
-                    .accessibilityLabel("Delete session \(session.titleSnapshot)")
-                    .accessibilityIdentifier("history.delete.\(session.id.uuidString)")
-                }
+                Text("\(SessionPresentation.modeText(session.mode)) · \(session.completedAt, format: .dateTime.day().month().year().hour().minute())")
+                    .foregroundStyle(Color.panelSecondaryText)
                 destinationRow(for: session, destination: .appleNotes, name: "Apple Notes")
                 destinationRow(for: session, destination: .notion, name: "Notion")
             }
