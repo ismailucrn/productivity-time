@@ -55,11 +55,15 @@ struct SlidingBackground<ID: Hashable>: View {
     let id: ID
     let namespace: Namespace.ID
     let color: Color
+    @State private var hasSettled = false
 
     var body: some View {
         Capsule()
             .fill(color)
             .matchedGeometryEffect(id: id, in: namespace, isSource: false)
+            // It first covers the whole row, and should not be seen to shrink from that.
+            .transaction { if !hasSettled { $0.animation = nil } }
+            .task { hasSettled = true }
             .accessibilityHidden(true)
     }
 }
