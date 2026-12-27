@@ -164,6 +164,82 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertLessThan(first.frame.minX, second.frame.minX)
     }
 
+    func testActivitiesAreRearrangedByDragging() {
+        let app = emptyFixtureApp()
+        app.launch()
+        let names = ["Master", "Study", "Research", "Book"]
+        for name in names { addActivity(named: name, in: app) }
+        let window = app.windows.firstMatch
+        func order() -> [String] {
+            names.sorted { activityRow(named: $0, in: app).frame.minX < activityRow(named: $1, in: app).frame.minX }
+        }
+        func drag(_ name: String, onto other: String, at place: CGFloat) {
+            let start = activityRow(named: name, in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let end = activityRow(named: other, in: app).coordinate(withNormalizedOffset: CGVector(dx: place, dy: 0.5))
+            start.click(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        XCTAssertEqual(order(), names)
+
+        // Book is selected, because it was added last.
+        drag("Book", onto: "Master", at: 0.2)
+        XCTAssertEqual(order(), ["Book", "Master", "Study", "Research"])
+        keepScreenshot(of: window, named: "25-activities-rearranged")
+
+        // Also during a session, and without selecting the dragged activity.
+        app.buttons["timer.primary"].click()
+        XCTAssertTrue(app.buttons["timer.complete"].waitForExistence(timeout: 5))
+        drag("Master", onto: "Research", at: 0.8)
+        XCTAssertEqual(order(), ["Book", "Study", "Research", "Master"])
+        XCTAssertTrue(activityRow(named: "Book", in: app).isSelected)
+        app.buttons["timer.discard"].click()
+
+        // A click still selects.
+        activityRow(named: "Study", in: app).click()
+        XCTAssertTrue(activityRow(named: "Study", in: app).isSelected)
+    }
+
+    func testNewActivityFieldTakesTheKeyboardOnlyAfterAClick() {
+        let app = emptyFixtureApp()
+        app.launch()
+        let field = app.textFields["activity.name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        func hasKeyboard() -> Bool { field.value(forKey: "hasKeyboardFocus") as? Bool ?? false }
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(hasKeyboard())
+        keepScreenshot(of: app.windows.firstMatch, named: "26-field-at-rest")
+
+        field.click()
+        XCTAssertTrue(hasKeyboard())
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        XCTAssertFalse(hasKeyboard())
+
+        field.click()
+        field.typeText("Reading\r")
+        XCTAssertTrue(activityRow(named: "Reading", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(hasKeyboard())
+
+        app.buttons["timer.primary"].click()
+        XCTAssertTrue(app.buttons["timer.complete"].waitForExistence(timeout: 5))
+        XCTAssertFalse(hasKeyboard())
+
+        // The window opens again without a cursor too.
+        field.click()
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        app.statusItems.firstMatch.click()
+        app.menuItems["Open Productivity Time"].click()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(hasKeyboard())
+
+        // The button leads to the field while there is no name yet.
+        app.buttons["activity.add"].click()
+        XCTAssertTrue(hasKeyboard())
+        app.typeText("Writing\r")
+        XCTAssertTrue(activityRow(named: "Writing", in: app).waitForExistence(timeout: 5))
+    }
+
     func testDeleteAsksForConfirmationBeforeRemovingActivity() {
         let app = emptyFixtureApp()
         app.launch()

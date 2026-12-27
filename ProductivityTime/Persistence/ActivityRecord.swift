@@ -12,6 +12,9 @@ final class ActivityRecord {
     var isPinned: Bool?
     // Optional for the same reason. The store assigns a color to legacy records.
     var colorIndex: Int?
+    // Optional for the same reason. Activities have no position until the user arranges them,
+    // and those without one come last, from oldest to newest.
+    var position: Int?
 
     init(id: UUID, name: String, createdAt: Date, isPinned: Bool = false, colorIndex: Int? = nil) {
         self.id = id

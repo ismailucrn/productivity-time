@@ -305,6 +305,7 @@ private final class CoordinatorRepository: SessionRepository {
     func renameActivity(_ id: UUID, to name: ActivityName) throws -> Activity { throw SessionRepositoryError.activityNotFound }
     func deleteActivity(_ id: UUID) throws {}
     func setActivityPinned(_ id: UUID, isPinned: Bool) throws {}
+    func moveActivity(_ id: UUID, toPlaceOf otherID: UUID) throws {}
     func activities() throws -> [Activity] { [] }
     func saveCompleted(_ session: CompletedSession) throws {}
     func updateCompletedSession(_ id: UUID, duration: Duration, completedAt: Date) throws {}

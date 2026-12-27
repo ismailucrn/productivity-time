@@ -66,9 +66,32 @@ final class SwiftDataStore: SessionRepository {
         try context.save()
     }
 
+    func moveActivity(_ id: UUID, toPlaceOf otherID: UUID) throws {
+        let isPinned = try fetchActivity(id).isPinned ?? false
+        guard try fetchActivity(otherID).isPinned ?? false == isPinned else { return }
+        var records = try arrangedActivityRecords()
+        // The other group keeps its places, so that an activity returns to its own when it is unpinned.
+        let places = records.indices.filter { records[$0].isPinned ?? false == isPinned }
+        var group = places.map { records[$0] }
+        guard let source = group.firstIndex(where: { $0.id == id }),
+              let destination = group.firstIndex(where: { $0.id == otherID }),
+              source != destination else { return }
+        group.insert(group.remove(at: source), at: destination)
+        for (place, record) in zip(places, group) { records[place] = record }
+        for (position, record) in records.enumerated() { record.position = position }
+        try context.save()
+    }
+
     func activities() throws -> [Activity] {
-        let records = try coloredActivityRecords()
+        let records = try arrangedActivityRecords()
         return (records.filter { $0.isPinned ?? false } + records.filter { !($0.isPinned ?? false) }).map(\.activity)
+    }
+
+    /// In the order of the user, regardless of pins.
+    private func arrangedActivityRecords() throws -> [ActivityRecord] {
+        let records = try coloredActivityRecords()
+        let arranged = records.filter { $0.position != nil }.sorted { ($0.position ?? 0) < ($1.position ?? 0) }
+        return arranged + records.filter { $0.position == nil }
     }
 
     /// Stores created before activity colors have none. Saving the assigned color keeps it
