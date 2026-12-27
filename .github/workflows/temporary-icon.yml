@@ -21,7 +21,12 @@ jobs:
           ditto dist/ProductivityTime.app /Applications/ProductivityTime.app
           open /Applications/ProductivityTime.app; sleep 10
           screencapture -x /tmp/out/dock.png
-          open /Applications; sleep 6
+          osascript -e 'tell application "Finder" to quit' || true; open /Applications; sleep 6
           screencapture -x /tmp/out/finder.png
-      - uses: actions/upload-artifact@v4
-        with: { name: icon, path: /tmp/out }
+          cd /tmp/out
+          sips -Z 1600 -s format jpeg -s formatOptions 70 dock.png --out dock.jpg >/dev/null
+          sips -Z 1600 -s format jpeg -s formatOptions 70 finder.png --out finder.jpg >/dev/null
+          for f in ProductivityTime.icns ProductivityTime-Icon-Preview.png dock.jpg finder.jpg; do
+            echo "SUM $f $(shasum -a 256 $f | cut -d' ' -f1)"
+            base64 -i $f | fold -w 4000 | sed "s|^|B64 $f |"
+          done
