@@ -2,8 +2,8 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openPanel: SidePanelKind?
+    @StateObject private var windowVisibility = WindowVisibilityObserver()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -25,6 +25,10 @@ struct ContentView: View {
         }
         .foregroundStyle(Color(hex: palette.ink))
         .background { background.ignoresSafeArea() }
+        .environment(\.isWindowOnScreen, windowVisibility.isOnScreen)
+        .background(WindowVisibilityAttachment(observer: windowVisibility))
+        .onAppear { windowVisibility.bind(model: model) }
+        .onDisappear { windowVisibility.update(state: .hidden) }
         .frame(minWidth: 820, minHeight: 560)
         // The palettes are light in both system appearances.
         .preferredColorScheme(.light)
@@ -57,33 +61,16 @@ struct ContentView: View {
             // Stays behind both, so that the window does not shine through while one replaces the other.
             Color(hex: palette.ground)
             if let session = model.activeSession, session.mode == .stopwatch {
-                StopwatchRingsView(seconds: model.displayedDuration.timeInterval, palette: palette)
+                StopwatchBackground(counter: model.counter, isRunning: session.state == .running, palette: palette)
                     .id(session.id)
             } else {
-                fillBackground
+                TimerBackground(counter: model.counter, session: model.activeSession, palette: palette)
             }
         }
         .animation(Motion.session, value: model.activeSession?.id)
     }
 
-    private var fillBackground: some View {
-        GeometryReader { proxy in
-            Color(hex: palette.ground)
-                .overlay(alignment: .bottom) {
-                    Color(hex: palette.fill)
-                        .frame(height: proxy.size.height * fillLevel)
-                }
-        }
-        .animation(reduceMotion ? nil : .linear(duration: 1), value: fillLevel)
-        .accessibilityHidden(true)
-    }
-
     private var palette: ActivityPalette { .palette(for: model.displayedActivity) }
-
-    private var fillLevel: Double {
-        guard let session = model.activeSession else { return 0 }
-        return TimerPanelPresentation.fillLevel(displayed: model.displayedDuration, configured: session.configuredDuration)
-    }
 
     private func perform(_ operation: () throws -> Void) {
         do {
@@ -91,6 +78,54 @@ struct ContentView: View {
         } catch {
             model.record(error)
         }
+    }
+}
+
+/// The background of the window during a stopwatch session.
+private struct StopwatchBackground: View {
+    @ObservedObject var counter: SessionCounter
+    let isRunning: Bool
+    let palette: ActivityPalette
+
+    var body: some View {
+        StopwatchRingsView(seconds: counter.duration.timeInterval, isRunning: isRunning, palette: palette)
+    }
+}
+
+/// The background of the window during a timer, which fills up, and without a session.
+private struct TimerBackground: View {
+    @ObservedObject var counter: SessionCounter
+    let session: ActiveSessionPresentation?
+    let palette: ActivityPalette
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        GeometryReader { proxy in
+            Color(hex: palette.ground)
+                .overlay(alignment: .bottom) {
+                    SteadyMotion(
+                        value: level,
+                        rate: rate,
+                        framesPerSecond: SteadyValue.framesPerSecond(pixelsPerSecond: rate * proxy.size.height * displayScale)
+                    ) { level in
+                        Color(hex: palette.fill)
+                            .frame(height: proxy.size.height * min(1, max(0, level)))
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    }
+                }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var level: Double {
+        guard let session else { return 0 }
+        return TimerPanelPresentation.fillLevel(displayed: counter.duration, configured: session.configuredDuration)
+    }
+
+    /// How much the level rises in a second.
+    private var rate: Double {
+        guard let session, session.state == .running, let total = session.configuredDuration?.timeInterval, total > 0 else { return 0 }
+        return 1 / total
     }
 }
 

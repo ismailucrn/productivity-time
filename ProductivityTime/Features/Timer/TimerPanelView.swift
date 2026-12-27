@@ -12,7 +12,6 @@ struct TimerPanelView: View {
     @State private var asksAboutSleep = false
     @Namespace private var modeChoice
     @Namespace private var presetChoice
-    @StateObject private var windowVisibility = WindowVisibilityObserver()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -54,15 +53,10 @@ struct TimerPanelView: View {
         .padding(.horizontal, 48)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .animation(Motion.session, value: model.activeSession?.state)
-        .background(WindowVisibilityAttachment(observer: windowVisibility))
-        .onAppear {
-            windowVisibility.bind(model: model)
-            synchronizeActiveSessionConfiguration()
-        }
+        .onAppear { synchronizeActiveSessionConfiguration() }
         .onChange(of: model.activeSession?.id) { _, _ in
             synchronizeActiveSessionConfiguration()
         }
-        .onDisappear { windowVisibility.stop() }
         .alert("Take Out the Sleep?", isPresented: $asksAboutSleep) {
             Button("Take Out") { complete(takingOutSleep: true) }
             Button("Keep") { complete(takingOutSleep: false) }
@@ -198,40 +192,25 @@ struct TimerPanelView: View {
         .geometryGroup()
     }
 
-    private var statusText: Text {
-        guard let session = model.activeSession else {
-            return Text(isTimerMode ? "\(minutes) min timer" : "Stopwatch")
+    @ViewBuilder
+    private var statusText: some View {
+        if let session = model.activeSession {
+            if session.mode == .timer, session.state == .running {
+                TimerEndText(counter: model.counter)
+            } else {
+                Text(SessionPresentation.timerStateText(session.state))
+            }
+        } else {
+            Text(isTimerMode ? "\(minutes) min timer" : "Stopwatch")
         }
-        guard session.mode == .timer, session.state == .running else {
-            return Text(SessionPresentation.timerStateText(session.state))
-        }
-        // Presentation only: the engine decides when the timer completes.
-        let end = Date.now.addingTimeInterval(model.displayedDuration.timeInterval)
-        return Text("Ends at \(end, format: .dateTime.hour().minute())")
-    }
-
-    private var clock: some View {
-        let text = SessionPresentation.largeClockText(for: clockDuration)
-        return GeometryReader { proxy in
-            // The divisors are the approximate width of the text in ems.
-            let size = min(280, proxy.size.height, proxy.size.width / (text.count > 5 ? 4.9 : 3.7))
-            Text(text)
-                .font(.system(size: max(40, size), weight: .heavy).width(.expanded))
-                .monospacedDigit()
-                .tracking(-0.03 * size)
-                .lineLimit(1)
-                .minimumScaleFactor(0.4)
-                // The digits roll when another duration is chosen. Ticks are not animated.
-                .contentTransition(.numericText())
-                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
-                .accessibilityIdentifier("timer.duration.display")
-        }
-        .frame(minHeight: 90, maxHeight: 250)
     }
 
     /// Before a timer starts, the clock shows the duration it is set to.
-    private var clockDuration: Duration {
-        model.activeSession == nil && isTimerMode ? .seconds(minutes * 60) : model.displayedDuration
+    private var clock: some View {
+        LargeClock(
+            counter: model.counter,
+            configured: model.activeSession == nil && isTimerMode ? .seconds(minutes * 60) : nil
+        )
     }
 
     private var controls: some View {
@@ -378,6 +357,43 @@ struct TimerPanelView: View {
     }
 }
 
+/// The large digits. Apart from the panel, because they change every second.
+private struct LargeClock: View {
+    @ObservedObject var counter: SessionCounter
+    /// Shown instead of the counter.
+    let configured: Duration?
+
+    var body: some View {
+        let text = SessionPresentation.largeClockText(for: configured ?? counter.duration)
+        return GeometryReader { proxy in
+            // The divisors are the approximate width of the text in ems.
+            let size = min(280, proxy.size.height, proxy.size.width / (text.count > 5 ? 4.9 : 3.7))
+            Text(text)
+                .font(.system(size: max(40, size), weight: .heavy).width(.expanded))
+                .monospacedDigit()
+                .tracking(-0.03 * size)
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+                // The digits roll when another duration is chosen. Ticks are not animated.
+                .contentTransition(.numericText())
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
+                .accessibilityIdentifier("timer.duration.display")
+        }
+        .frame(minHeight: 90, maxHeight: 250)
+    }
+}
+
+/// When the running timer ends.
+private struct TimerEndText: View {
+    @ObservedObject var counter: SessionCounter
+
+    var body: some View {
+        // Presentation only: the engine decides when the timer completes.
+        let end = Date.now.addingTimeInterval(counter.duration.timeInterval)
+        Text("Ends at \(end, format: .dateTime.hour().minute())")
+    }
+}
+
 /// The symbol and the title of the main button.
 private struct PrimaryLabel: View {
     let title: String
@@ -431,6 +447,8 @@ struct WindowVisibilityState: Equatable {
         appIsActive && windowIsKey && windowIsVisible && !windowIsMiniaturized && !windowIsOccluded && !isObscuredBySheet
     }
 
+    var isOnScreen: Bool { windowIsVisible && !windowIsMiniaturized && !windowIsOccluded }
+
     static let visible = WindowVisibilityState(appIsActive: true, windowIsKey: true, windowIsVisible: true, windowIsMiniaturized: false, windowIsOccluded: false, isObscuredBySheet: false)
     static let inactive = WindowVisibilityState(appIsActive: false, windowIsKey: true, windowIsVisible: true, windowIsMiniaturized: false, windowIsOccluded: false, isObscuredBySheet: false)
     static let occluded = WindowVisibilityState(appIsActive: true, windowIsKey: true, windowIsVisible: true, windowIsMiniaturized: false, windowIsOccluded: true, isObscuredBySheet: false)
@@ -451,6 +469,8 @@ struct WindowVisibilityState: Equatable {
 
 @MainActor
 final class WindowVisibilityObserver: ObservableObject {
+    /// Whether any part of the window can be seen, also while another app is in front.
+    @Published private(set) var isOnScreen = true
     private weak var model: AppModel?
     private weak var window: NSWindow?
     private var notificationTokens: [NSObjectProtocol] = []
@@ -506,14 +526,9 @@ final class WindowVisibilityObserver: ObservableObject {
         updateFromSystemState()
     }
 
-    func stop() {
-        removeNotifications()
-        window = nil
-        update(state: .hidden)
-    }
-
     func update(state: WindowVisibilityState) {
         model?.setCounterVisible(state.keepsCounterVisible)
+        if isOnScreen != state.isOnScreen { isOnScreen = state.isOnScreen }
     }
 
     private func updateFromSystemState() {
@@ -527,7 +542,17 @@ final class WindowVisibilityObserver: ObservableObject {
     }
 }
 
-private struct WindowVisibilityAttachment: NSViewRepresentable {
+extension EnvironmentValues {
+    private struct IsWindowOnScreenKey: EnvironmentKey { static let defaultValue = true }
+
+    /// Movement that nobody can see stops while this is false.
+    var isWindowOnScreen: Bool {
+        get { self[IsWindowOnScreenKey.self] }
+        set { self[IsWindowOnScreenKey.self] = newValue }
+    }
+}
+
+struct WindowVisibilityAttachment: NSViewRepresentable {
     let observer: WindowVisibilityObserver
 
     func makeNSView(context: Context) -> VisibilityAttachmentView {

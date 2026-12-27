@@ -108,10 +108,17 @@ struct ActiveSessionPresentation: Equatable, Identifiable {
 
 enum ConnectionTestState: Equatable { case idle, testing, succeeded, failed }
 
+/// The time on the clock of the active session.
+///
+/// It changes every second, so it is apart from the model. Only the views that show it are updated then.
+@MainActor
+final class SessionCounter: ObservableObject {
+    @Published fileprivate(set) var duration: Duration = .zero
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var activeSession: ActiveSessionPresentation?
-    @Published private(set) var displayedDuration: Duration = .zero
     @Published private(set) var activities: [Activity] = []
     @Published private(set) var completedSessions: [CompletedSession] = []
     @Published private(set) var restorableSession: ActiveSessionSnapshot?
@@ -124,6 +131,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var notesConnectionTestState: ConnectionTestState = .idle
     @Published private(set) var notionConnectionTestState: ConnectionTestState = .idle
     @Published private(set) var notificationAuthorizationState: NotificationAuthorizationState = .notDetermined
+
+    let counter = SessionCounter()
+    /// Views that show this have to observe `counter`.
+    var displayedDuration: Duration { counter.duration }
 
     private let repository: any SessionRepository
     private let clock: any MonotonicClock
@@ -673,16 +684,18 @@ final class AppModel: ObservableObject {
 
     private func publishRuntime() {
         guard let runtime else {
-            activeSession = nil
-            displayedDuration = .zero
+            if activeSession != nil { activeSession = nil }
+            if counter.duration != .zero { counter.duration = .zero }
             return
         }
         let configuredDuration: Duration? = switch runtime.engine.mode {
         case .stopwatch: nil
         case let .timer(configured): configured
         }
-        activeSession = ActiveSessionPresentation(id: runtime.id, activityID: runtime.activityID, title: runtime.title, mode: runtime.engine.mode == .stopwatch ? .stopwatch : .timer, state: runtime.engine.state, configuredDuration: configuredDuration, offeredSleep: runtime.undecidedSleep >= Self.shortestOfferedSleep ? runtime.undecidedSleep : .zero)
-        displayedDuration = Self.shownDuration(runtime.engine.displayDuration, countsDown: runtime.engine.mode != .stopwatch)
+        let session = ActiveSessionPresentation(id: runtime.id, activityID: runtime.activityID, title: runtime.title, mode: runtime.engine.mode == .stopwatch ? .stopwatch : .timer, state: runtime.engine.state, configuredDuration: configuredDuration, offeredSleep: runtime.undecidedSleep >= Self.shortestOfferedSleep ? runtime.undecidedSleep : .zero)
+        // Setting it would update every view, even when nothing has changed.
+        if activeSession != session { activeSession = session }
+        counter.duration = Self.shownDuration(runtime.engine.displayDuration, countsDown: runtime.engine.mode != .stopwatch)
     }
 
     private func clearRuntime(shouldRemoveTimerNotification: Bool = true) {

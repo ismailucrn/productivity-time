@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import XCTest
 @testable import ProductivityTime
@@ -630,6 +631,45 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotNil(model.lastError)
     }
 
+    func testTicksUpdateTheCounterButNotTheRestOfTheWindow() throws {
+        let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
+        let scheduler = TestRefreshScheduler()
+        let model = AppModel(repository: InMemorySessionRepository(), clock: clock, refreshScheduler: scheduler)
+        let activity = try model.createActivity(named: "Writing")
+        try model.startStopwatch(for: activity.id)
+        var modelChanges = 0
+        var counterChanges = 0
+        let subscriptions = [
+            model.objectWillChange.sink { modelChanges += 1 },
+            model.counter.objectWillChange.sink { counterChanges += 1 }
+        ]
+
+        for _ in 0..<3 {
+            clock.advance(by: .seconds(1))
+            scheduler.fireActiveRepeatingTasks()
+        }
+
+        XCTAssertEqual(model.displayedDuration, .seconds(3))
+        XCTAssertEqual(counterChanges, 3)
+        XCTAssertEqual(modelChanges, 0)
+        try model.pause()
+        XCTAssertGreaterThan(modelChanges, 0)
+        withExtendedLifetime(subscriptions) { }
+    }
+
+    func testWindowCountsAsOnScreenWhileAnyPartOfItCanBeSeen() {
+        let observer = WindowVisibilityObserver()
+        observer.update(state: .hidden)
+        XCTAssertFalse(observer.isOnScreen)
+        // Beside another app, the window goes on moving.
+        observer.update(state: .inactive)
+        XCTAssertTrue(observer.isOnScreen)
+        observer.update(state: .occluded)
+        XCTAssertFalse(observer.isOnScreen)
+        observer.update(state: .visible)
+        XCTAssertTrue(observer.isOnScreen)
+    }
+
     func testWindowVisibilityObserverStopsStopwatchRefreshWhenWindowBecomesInactive() throws {
         let repository = InMemorySessionRepository()
         let scheduler = TestRefreshScheduler()
@@ -690,7 +730,6 @@ final class AppModelTests: XCTestCase {
         let window = NSWindow()
         observer.bind(model: model)
         observer.attach(to: window)
-        defer { observer.stop() }
         let activity = try model.createActivity(named: "Writing")
         try model.startStopwatch(for: activity.id)
 
@@ -717,7 +756,6 @@ final class AppModelTests: XCTestCase {
         let window = NSWindow()
         observer.bind(model: model)
         observer.attach(to: window)
-        defer { observer.stop() }
         let activity = try model.createActivity(named: "Writing")
         try model.startTimer(for: activity.id, duration: .seconds(60))
 

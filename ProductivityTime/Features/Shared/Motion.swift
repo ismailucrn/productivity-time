@@ -81,6 +81,93 @@ struct GrowingIn<Content: View>: View {
     }
 }
 
+/// A value that rises or falls steadily between the moments at which it is set.
+struct SteadyValue: Equatable {
+    /// How long the shown value takes to reach a value that it did not expect.
+    static let catchUpDuration = 1.0
+    /// Without a new value the shown one stops here, so that it does not run ahead.
+    private static let longestWait = 1.5
+
+    private(set) var value: Double
+    private var rate: Double
+    private var date: Date
+    /// How far the shown value was off when it began to catch up.
+    private var gap = 0.0
+    private(set) var catchUpStart = Date.distantPast
+
+    init(_ value: Double, rate: Double, at date: Date) {
+        self.value = value
+        self.rate = rate
+        self.date = date
+    }
+
+    mutating func set(_ newValue: Double, rate newRate: Double, at now: Date) {
+        // A tenth of a second is within the usual delays, and too little to see.
+        if abs(expected(at: now) - newValue) > max(abs(rate), abs(newRate)) * 0.1 {
+            gap = shown(at: now) - newValue
+            catchUpStart = now
+        }
+        value = newValue
+        rate = newRate
+        date = now
+    }
+
+    func shown(at now: Date) -> Double {
+        let progress = now.timeIntervalSince(catchUpStart) / Self.catchUpDuration
+        return expected(at: now) + gap * (1 - min(1, max(0, progress)))
+    }
+
+    private func expected(at now: Date) -> Double {
+        value + rate * min(Self.longestWait, max(0, now.timeIntervalSince(date)))
+    }
+
+    /// Two frames for each pixel look the same as more, and slow movement needs very few.
+    static func framesPerSecond(pixelsPerSecond: Double) -> Double {
+        min(30, max(1, abs(pixelsPerSecond) * 2))
+    }
+}
+
+/// Shows something that moves slowly for a long time, with no more frames than it takes to look smooth.
+///
+/// A SwiftUI animation would draw as often as the display can, for hours.
+struct SteadyMotion<Content: View>: View {
+    let value: Double
+    /// How much the value changes in a second.
+    let rate: Double
+    let framesPerSecond: Double
+    let content: (Double) -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isWindowOnScreen) private var isWindowOnScreen
+    @State private var steady: SteadyValue
+    @State private var isCatchingUp = false
+
+    init(value: Double, rate: Double, framesPerSecond: Double, @ViewBuilder content: @escaping (Double) -> Content) {
+        self.value = value
+        self.rate = rate
+        self.framesPerSecond = framesPerSecond
+        self.content = content
+        _steady = State(initialValue: SteadyValue(value, rate: rate, at: .now))
+    }
+
+    var body: some View {
+        let isMoving = rate != 0 || isCatchingUp
+        TimelineView(.animation(
+            minimumInterval: isCatchingUp ? nil : 1 / framesPerSecond,
+            paused: !isMoving || !isWindowOnScreen || reduceMotion
+        )) { context in
+            content(reduceMotion ? value : isMoving ? steady.shown(at: context.date) : steady.value)
+        }
+        .onChange(of: [value, rate]) {
+            steady.set(value, rate: rate, at: .now)
+        }
+        .onChange(of: steady.catchUpStart) { isCatchingUp = true }
+        .task(id: steady.catchUpStart) {
+            guard (try? await Task.sleep(for: .seconds(SteadyValue.catchUpDuration))) != nil else { return }
+            isCatchingUp = false
+        }
+    }
+}
+
 /// The symbol of the main button, which turns from a triangle into two bars.
 struct PlayPauseShape: Shape {
     /// 0 is the triangle, and 1 is the two bars.

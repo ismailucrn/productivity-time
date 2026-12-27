@@ -26,7 +26,7 @@ final class MenuBarTimerController: NSObject, NSMenuDelegate {
         menu.delegate = self
         model.setMenuBarCounterEnabled(true)
         subscription = model.$activeSession
-            .combineLatest(model.$displayedDuration)
+            .combineLatest(model.counter.$duration)
             .sink { [weak self] session, duration in
                 self?.update(session: session, duration: duration)
             }

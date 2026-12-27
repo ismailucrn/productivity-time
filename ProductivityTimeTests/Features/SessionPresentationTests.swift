@@ -203,6 +203,39 @@ final class SessionPresentationTests: XCTestCase {
         }
     }
 
+    func testSteadyValueGoesOnBetweenTicksAndCatchesUpAfterAJump() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        var steady = SteadyValue(100, rate: 1, at: start)
+        XCTAssertEqual(steady.shown(at: start + 0.5), 100.5, accuracy: 0.001)
+        // Without a new value it stops soon, as after the Mac slept.
+        XCTAssertEqual(steady.shown(at: start + 3_600), 101.5, accuracy: 0.001)
+
+        // An ordinary tick, a little late, is no reason to catch up.
+        steady.set(101.02, rate: 1, at: start + 1.02)
+        XCTAssertEqual(steady.catchUpStart, .distantPast)
+
+        // Taking out sleep moves back within a second, starting from what was shown.
+        steady.set(41, rate: 1, at: start + 2)
+        XCTAssertEqual(steady.catchUpStart, start + 2)
+        XCTAssertEqual(steady.shown(at: start + 2), 102, accuracy: 0.001)
+        XCTAssertEqual(steady.shown(at: start + 2.5), 72, accuracy: 0.001)
+        XCTAssertEqual(steady.shown(at: start + 3), 42, accuracy: 0.001)
+
+        // A tick on the way does not interrupt it.
+        steady.set(42, rate: 1, at: start + 3)
+        XCTAssertEqual(steady.catchUpStart, start + 2)
+    }
+
+    func testMovementUsesOnlyTheFramesItNeeds() {
+        XCTAssertEqual(SteadyValue.framesPerSecond(pixelsPerSecond: 0), 1)
+        XCTAssertEqual(SteadyValue.framesPerSecond(pixelsPerSecond: 5), 10)
+        XCTAssertEqual(SteadyValue.framesPerSecond(pixelsPerSecond: 200), 30)
+        // The end of the first ring, with a radius of 64 points, goes around once in five minutes.
+        let width = StopwatchRings.ringWidth(completedHours: 0)
+        XCTAssertEqual(StopwatchRings.speed(at: 10, ringWidth: width, scale: 1), 1.34, accuracy: 0.01)
+        XCTAssertEqual(StopwatchRings.speed(at: 10, ringWidth: width, scale: 2), 2.68, accuracy: 0.01)
+    }
+
     func testPlaySymbolTurnsFromOneTriangleIntoTwoBars() {
         let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
         let play = PlayPauseShape(pause: 0).path(in: rect)
