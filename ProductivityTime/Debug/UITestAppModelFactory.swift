@@ -34,7 +34,7 @@ enum UITestAppModelFactory {
             try addPausedStopwatch(seconds: seconds, sleep: sleep, to: store)
         }
 
-        if arguments.contains("summary-week") { try addSessionsThisWeek(to: store) }
+        if arguments.contains("summary-sessions") { try addSessionsForSummary(to: store) }
 
         let model = AppModel(
             repository: store,
@@ -62,18 +62,21 @@ enum UITestAppModelFactory {
         ))
     }
 
-    /// Sessions on each day of this week up to today, with the same total today whenever it runs.
-    private static func addSessionsThisWeek(to store: SwiftDataStore) throws {
+    /// Sessions on each day since the start of the month before last, with the same total today whenever it runs.
+    private static func addSessionsForSummary(to store: SwiftDataStore) throws {
         let names = ["Writing", "Deep Work", "Reading", "Design"]
         let activities = try names.enumerated().map { index, name in
             try store.createActivity(named: ActivityName(name), createdAt: Date(timeIntervalSince1970: 1_704_067_000 + Double(index)))
         }
-        let earlierMinutes = [[60, 90, 30, 0], [45, 120, 0, 40], [0, 60, 45, 75]]
+        let earlierMinutes = [[60, 90, 30, 0], [45, 120, 0, 40], [0, 60, 45, 75], [0, 0, 0, 0], [30, 45, 0, 0]]
         let calendar = Calendar.current
         let now = Date.now
-        let week = WeekSummary(sessions: [], now: now, calendar: calendar)
-        for (index, day) in week.days.enumerated() where day.start <= week.today.start {
-            let isToday = day == week.today
+        let today = calendar.startOfDay(for: now)
+        let month = SummaryPeriod.month.interval(containing: now, calendar: calendar).start
+        var day = SummaryPeriod.month.start(-2, from: month, calendar: calendar)
+        var index = 0
+        while day <= today {
+            let isToday = day == today
             let minutes = isToday ? [50, 95, 25, 0] : earlierMinutes[index % earlierMinutes.count]
             for (activity, minutes) in zip(activities, minutes) where minutes > 0 {
                 try store.saveCompleted(CompletedSession(
@@ -82,10 +85,12 @@ enum UITestAppModelFactory {
                     titleSnapshot: activity.name.value,
                     mode: .stopwatch,
                     duration: .seconds(minutes * 60),
-                    completedAt: isToday ? now : day.start.addingTimeInterval(43_200),
+                    completedAt: isToday ? now : day.addingTimeInterval(43_200),
                     deliveryState: .pending
                 ))
             }
+            index += 1
+            day = SummaryPeriod.day.start(1, from: day, calendar: calendar)
         }
     }
 }
