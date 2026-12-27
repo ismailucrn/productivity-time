@@ -294,6 +294,35 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
     }
 
+    func testTemporaryMotionProbe() {
+        let app = emptyFixtureApp()
+        app.launchArguments += ["summary-week", "slow-motion"]
+        app.launch()
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+        func step(_ name: String, _ action: () -> Void) {
+            print("MARK \(Int(Date.now.timeIntervalSince1970 * 1000)) \(name)")
+            action()
+            Thread.sleep(forTimeInterval: 3.5)
+        }
+        step("writing") { activityRow(named: "Writing", in: app).click() }
+        step("deepwork") { activityRow(named: "Deep Work", in: app).click() }
+        step("timer") { app.buttons["timer.mode.timer"].click() }
+        step("preset50") { app.buttons["50 minutes"].click() }
+        step("preset5") { app.buttons["5 minutes"].click() }
+        step("stopwatch") { app.buttons["timer.mode.stopwatch"].click() }
+        step("start") { app.buttons["timer.primary"].click() }
+        step("pause") { app.buttons["timer.primary"].click() }
+        step("summary") { app.buttons["summary.show"].click() }
+        step("week") { app.buttons["summary.week"].click() }
+        step("day") { app.buttons["summary.day.today"].click() }
+        step("history") { app.buttons["history.show"].click() }
+        step("complete") { app.buttons["timer.complete"].click() }
+        step("editor") { app.buttons["history.add"].click() }
+        step("added") { app.buttons["session-editor.save"].click() }
+        step("close") { app.buttons["history.close"].click() }
+        step("end") { }
+    }
+
     func testStopwatchRingsForDesignReview() {
         for (seconds, waitFor, name) in [(2_000, "33:22", "rings-first-hour"), (3_592, "1:00:03", "rings-full-hour"), (5_300, "1:28:22", "rings-second-hour")] {
             let app = emptyFixtureApp()
