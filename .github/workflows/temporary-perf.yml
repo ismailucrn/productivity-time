@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [ae15dfc832b8c85988e4dcf6f583b59d937642e3, "${{ github.sha }}"]
+        ref: ["${{ github.sha }}"]
         half: [1, 2]
     steps:
       - uses: actions/checkout@v4
