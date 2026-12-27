@@ -7,6 +7,7 @@ struct ActivityDockView: View {
     @State private var activityPendingRename: Activity?
     @State private var renamedActivityName = ""
     @State private var activityPendingDeletion: Activity?
+    @Namespace private var choice
 
     var body: some View {
         HStack(spacing: 6) {
@@ -21,11 +22,20 @@ struct ActivityDockView: View {
                             .id(activity.id)
                         }
                     }
+                    .background(alignment: .leading) {
+                        if let activity = model.displayedActivity {
+                            SlidingBackground(
+                                id: activity.id,
+                                namespace: choice,
+                                color: Color(hex: ActivityPalette.palette(for: activity).fill)
+                            )
+                        }
+                    }
                 }
                 .scrollIndicators(.never)
                 .clipShape(Capsule())
                 .onChange(of: model.displayedActivity?.id) { _, id in
-                    if let id { proxy.scrollTo(id) }
+                    if let id { withAnimation(Motion.selection) { proxy.scrollTo(id) } }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -82,7 +92,7 @@ struct ActivityDockView: View {
         let fill = Color(hex: ActivityPalette.palette(for: activity).fill)
         return Button {
             // The window shows the active session until it ends.
-            if model.activeSession == nil { model.selectActivity(activity.id) }
+            if model.activeSession == nil { withAnimation(Motion.selection) { model.selectActivity(activity.id) } }
         } label: {
             HStack(spacing: 9) {
                 Circle()
@@ -95,11 +105,11 @@ struct ActivityDockView: View {
             }
         }
         .buttonStyle(PillButtonStyle(
-            background: isDisplayed ? fill : .clear,
             foreground: isDisplayed ? .panel : .white,
             horizontalPadding: 16,
             fontSize: 15
         ))
+        .slidingBackgroundTarget(activity.id, in: choice)
         .contextMenu { actions(for: activity) }
         .accessibilityLabel(activity.name.value)
         .accessibilityValue([isActive ? "Active session" : nil, activity.isPinned ? "Pinned" : nil].compactMap { $0 }.joined(separator: ", "))
@@ -134,8 +144,10 @@ struct ActivityDockView: View {
     private func addActivity() {
         guard !name.isEmpty else { return }
         perform {
-            let activity = try model.createActivity(named: name)
-            model.selectActivity(activity.id)
+            try withAnimation(Motion.selection) {
+                let activity = try model.createActivity(named: name)
+                model.selectActivity(activity.id)
+            }
             name = ""
         }
     }
@@ -156,7 +168,7 @@ struct ActivityDockView: View {
     private func deleteActivity() {
         guard let activity = activityPendingDeletion else { return }
         perform {
-            try model.deleteActivity(activity.id)
+            try withAnimation(Motion.selection) { try model.deleteActivity(activity.id) }
             activityPendingDeletion = nil
         }
     }

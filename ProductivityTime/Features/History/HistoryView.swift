@@ -5,13 +5,38 @@ struct HistoryView: View {
     let onClose: () -> Void
     @State private var sessionPendingDeletion: CompletedSession?
     @State private var draft: SessionDraft?
+    /// A session that was just added, kept out of the list until the list is back in view.
+    @State private var arrivingSessionID: UUID?
 
     var body: some View {
-        if let draft {
-            SessionEditorView(draft: draft) { self.draft = nil }
-        } else {
-            history
+        ZStack {
+            if let draft {
+                SessionEditorView(draft: draft, onClose: closeEditor)
+                    .transition(SoftTransition(enteringFrom: 10))
+            } else {
+                history
+                    .transition(SoftTransition(enteringFrom: -10))
+            }
         }
+        .task(id: arrivingSessionID) {
+            guard arrivingSessionID != nil else { return }
+            try? await Task.sleep(for: .milliseconds(180))
+            arrivingSessionID = nil
+        }
+    }
+
+    private var shownSessions: [CompletedSession] {
+        model.completedSessions.filter { $0.id != arrivingSessionID }
+    }
+
+    private func edit(_ draft: SessionDraft) {
+        withAnimation(Motion.selection) { self.draft = draft }
+    }
+
+    private func closeEditor(addedSessionID: UUID?) {
+        // The first session replaces the empty state, so it has no row to push aside.
+        if Motion.list != nil, model.completedSessions.count > 1 { arrivingSessionID = addedSessionID }
+        withAnimation(Motion.selection) { draft = nil }
     }
 
     private var history: some View {
@@ -25,7 +50,7 @@ struct HistoryView: View {
                 )
             } else {
                 // A list, because only its rows can be swiped.
-                List(model.completedSessions) { session in
+                List(shownSessions) { session in
                     row(for: session)
                         .overlay(alignment: .top) { Color.panelControl.frame(height: 1) }
                         .listRowInsets(EdgeInsets())
@@ -33,7 +58,7 @@ struct HistoryView: View {
                         .listRowBackground(Color.clear)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button("Delete", role: .destructive) { sessionPendingDeletion = session }
-                            Button("Edit") { draft = SessionDraft(editing: session) }
+                            Button("Edit") { edit(SessionDraft(editing: session)) }
                                 .tint(.panelControl)
                         }
                 }
@@ -42,6 +67,7 @@ struct HistoryView: View {
                 .scrollIndicators(.never)
                 // Lines the rows up with the title, because a list adds its own margins.
                 .padding(.horizontal, -8)
+                .animation(Motion.list, value: shownSessions.map(\.id))
                 .accessibilityIdentifier("history.list")
             }
         }
@@ -59,7 +85,7 @@ struct HistoryView: View {
     private var addButton: some View {
         Button {
             guard let activity = model.displayedActivity ?? model.activities.first else { return }
-            draft = SessionDraft(newSessionFor: activity.id, completedAt: .now)
+            edit(SessionDraft(newSessionFor: activity.id, completedAt: .now))
         } label: {
             Label("Add Session", systemImage: "plus")
         }
@@ -104,7 +130,7 @@ struct HistoryView: View {
         .padding(.vertical, 14)
         .contentShape(Rectangle())
         .contextMenu {
-            Button("Edit") { draft = SessionDraft(editing: session) }
+            Button("Edit") { edit(SessionDraft(editing: session)) }
             Button("Delete", role: .destructive) { sessionPendingDeletion = session }
         }
     }

@@ -7,15 +7,16 @@ struct SessionEditorView: View {
     @EnvironmentObject private var model: AppModel
     @State private var draft: SessionDraft
     @FocusState private var focusedField: Field?
-    private let onClose: () -> Void
+    /// Gets the session that was added, if any.
+    private let onClose: (_ addedSessionID: UUID?) -> Void
 
-    init(draft: SessionDraft, onClose: @escaping () -> Void) {
+    init(draft: SessionDraft, onClose: @escaping (_ addedSessionID: UUID?) -> Void) {
         _draft = State(initialValue: draft)
         self.onClose = onClose
     }
 
     var body: some View {
-        SidePanel(title: draft.original == nil ? "Add Session" : "Edit Session", identifier: "session-editor", onClose: onClose) {
+        SidePanel(title: draft.original == nil ? "Add Session" : "Edit Session", identifier: "session-editor", onClose: cancel) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     section("Activity") { activityPicker }
@@ -143,21 +144,24 @@ struct SessionEditorView: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(draft.duration == nil)
                 .accessibilityIdentifier("session-editor.save")
-            Button("Cancel", action: onClose)
+            Button("Cancel", action: cancel)
                 .buttonStyle(PillButtonStyle(foreground: .white))
                 .accessibilityIdentifier("session-editor.cancel")
         }
     }
 
+    private func cancel() { onClose(nil) }
+
     private func save() {
         guard let duration = draft.duration else { return }
         do {
+            let knownIDs = Set(model.completedSessions.map(\.id))
             if let original = draft.original {
                 try model.updateCompletedSession(original.id, duration: duration, completedAt: draft.completedAt)
             } else {
                 try model.addCompletedSession(for: draft.activityID, duration: duration, completedAt: draft.completedAt)
             }
-            onClose()
+            onClose(model.completedSessions.first { !knownIDs.contains($0.id) }?.id)
         } catch {
             model.record(error)
         }

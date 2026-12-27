@@ -203,6 +203,19 @@ final class SessionPresentationTests: XCTestCase {
         }
     }
 
+    func testPlaySymbolTurnsFromOneTriangleIntoTwoBars() {
+        let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let play = PlayPauseShape(pause: 0).path(in: rect)
+        let bars = PlayPauseShape(pause: 1).path(in: rect)
+
+        XCTAssertTrue(play.contains(CGPoint(x: 49, y: 50)))
+        XCTAssertTrue(play.contains(CGPoint(x: 90, y: 50)))
+        XCTAssertFalse(play.contains(CGPoint(x: 80, y: 10)))
+        XCTAssertFalse(bars.contains(CGPoint(x: 50, y: 50)))
+        XCTAssertTrue(bars.contains(CGPoint(x: 20, y: 5)))
+        XCTAssertTrue(bars.contains(CGPoint(x: 80, y: 5)))
+    }
+
     private func contrast(_ first: UInt32, _ second: UInt32) -> Double {
         let values = [luminance(first), luminance(second)].sorted()
         return (values[1] + 0.05) / (values[0] + 0.05)
