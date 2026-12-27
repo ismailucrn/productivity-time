@@ -124,7 +124,8 @@ struct ActivityDockView: View {
         .frame(width: 180, height: 48)
         .background(Color.panelTrack, in: Capsule())
         .focused($isNameFocused)
-        .onAppear { isNameFocused = true }
+        // Right when it appears, the field is not in the window yet and cannot take the focus.
+        .task { isNameFocused = true }
         .onSubmit(addActivity)
         .accessibilityIdentifier("activity.name")
     }
