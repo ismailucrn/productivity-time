@@ -11,6 +11,8 @@ final class ActiveSessionRecord {
     var configuredDurationSeconds: TimeInterval?
     var durationSeconds: TimeInterval
     var stateRawValue: String
+    /// Optional, because stores created before it have none.
+    var undecidedSleepSeconds: TimeInterval?
 
     init(snapshot: ActiveSessionSnapshot) {
         singletonKey = "active-session"
@@ -21,6 +23,7 @@ final class ActiveSessionRecord {
         configuredDurationSeconds = snapshot.configuredDuration?.timeInterval
         durationSeconds = snapshot.duration.timeInterval
         stateRawValue = Self.rawValue(of: snapshot.state)
+        undecidedSleepSeconds = snapshot.undecidedSleep.timeInterval
     }
 
     /// Changes the one stored record in place, because its key has to stay unique.
@@ -32,6 +35,7 @@ final class ActiveSessionRecord {
         configuredDurationSeconds = snapshot.configuredDuration?.timeInterval
         durationSeconds = snapshot.duration.timeInterval
         stateRawValue = Self.rawValue(of: snapshot.state)
+        undecidedSleepSeconds = snapshot.undecidedSleep.timeInterval
     }
 
     private static func rawValue(of state: TimerState) -> String {
@@ -55,7 +59,8 @@ final class ActiveSessionRecord {
             mode: SessionMode(rawValue: modeRawValue) ?? .stopwatch,
             configuredDuration: configuredDurationSeconds.map(Duration.seconds),
             duration: .seconds(durationSeconds),
-            state: state
+            state: state,
+            undecidedSleep: .seconds(undecidedSleepSeconds ?? 0)
         )
     }
 }

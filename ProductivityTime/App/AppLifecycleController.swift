@@ -17,7 +17,13 @@ final class AppLifecycleController: NSObject, NSApplicationDelegate {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(windowWillClose(_:)), name: NSWindow.willCloseNotification, object: nil)
         center.addObserver(self, selector: #selector(windowDidBecomeKey(_:)), name: NSWindow.didBecomeKeyNotification, object: nil)
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        workspaceCenter.addObserver(self, selector: #selector(macWillSleep(_:)), name: NSWorkspace.willSleepNotification, object: nil)
+        workspaceCenter.addObserver(self, selector: #selector(macDidWake(_:)), name: NSWorkspace.didWakeNotification, object: nil)
     }
+
+    @objc private func macWillSleep(_ notification: Notification) { model?.macWillSleep() }
+    @objc private func macDidWake(_ notification: Notification) { model?.macDidWake() }
 
     @objc private func windowWillClose(_ notification: Notification) {
         if isMainWindow(notification.object) { mainWindowWillClose() }

@@ -27,6 +27,28 @@ final class MenuBarTimerTests: XCTestCase {
         XCTAssertEqual(stopwatch?.systemImage, "pause.fill")
     }
 
+    func testMenuAsksAboutSleepWhenCompleting() throws {
+        let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
+        let model = try makeModel(clock: clock)
+        let activity = try model.createActivity(named: "Writing")
+        let controller = MenuBarTimerController(model: model, openMainWindow: {})
+        for (title, expected) in [("Complete Without 47 min of Sleep", Duration.seconds(600)), ("Complete With 47 min of Sleep", .seconds(3_420))] {
+            try model.startStopwatch(for: activity.id)
+            clock.advance(by: .seconds(600))
+            model.macWillSleep()
+            clock.sleep(for: .seconds(2_820))
+            model.macDidWake()
+
+            let menu = NSMenu()
+            controller.menuNeedsUpdate(menu)
+            XCTAssertNil(menu.item(withTitle: "Complete Session"))
+            try choose(title, in: menu)
+
+            XCTAssertNil(model.activeSession)
+            XCTAssertTrue(model.completedSessions.contains { $0.duration == expected })
+        }
+    }
+
     func testItemFollowsTheTimerWhileTheWindowIsHiddenAndDisappearsOnCancel() async throws {
         let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
         let model = try makeModel(clock: clock)
