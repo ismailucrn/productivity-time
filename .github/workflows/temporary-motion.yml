@@ -18,7 +18,7 @@ jobs:
       - name: Film
         run: |
           mkdir -p f
-          (while true; do screencapture -x -t jpg "f/$(python3 -c 'import time;print(int(time.time()*1000))').jpg"; sleep 0.1; done) & L=$!
+          (while true; do screencapture -x -t jpg "f/$(perl -MTime::HiRes=time -e 'printf "%d", time*1000').jpg"; done) & L=$!
           xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeUITests/ProductivityTimeUITests/testTemporaryMotionProbe 2>&1 | tee log.txt | grep -E "MARK|error|matchedGeometry|TEST" ; kill $L; ls f | wc -l
       - name: Pictures
         if: ${{ !cancelled() }}
@@ -28,6 +28,7 @@ jobs:
           import os,subprocess,base64
           ms=[l.split()[1:] for l in open('marks.txt')]
           fs=sorted(int(x[:-4]) for x in os.listdir('f'))
+          if len(ms)<3: ms=[(fs[-14],'x'),(fs[-1],'y')]
           for (t,n),nx in zip(ms,ms[1:]):
               c=[f for f in fs if int(t)<=f<int(nx[0])]
               for f in c[:14]:

@@ -296,13 +296,14 @@ final class ProductivityTimeUITests: XCTestCase {
 
     func testTemporaryMotionProbe() {
         let app = emptyFixtureApp()
-        app.launchArguments += ["summary-week", "slow-motion"]
+        app.launchArguments.append("summary-week")
+        app.launchEnvironment["SLOW_MOTION"] = "1"
         app.launch()
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
         func step(_ name: String, _ action: () -> Void) {
             print("MARK \(Int(Date.now.timeIntervalSince1970 * 1000)) \(name)")
             action()
-            Thread.sleep(forTimeInterval: 3.5)
+            Thread.sleep(forTimeInterval: 4)
         }
         step("writing") { activityRow(named: "Writing", in: app).click() }
         step("deepwork") { activityRow(named: "Deep Work", in: app).click() }
