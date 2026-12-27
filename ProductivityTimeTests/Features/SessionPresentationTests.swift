@@ -3,6 +3,35 @@ import XCTest
 @testable import ProductivityTime
 
 final class SessionPresentationTests: XCTestCase {
+    func testDraggedActivityTakesThePlaceItCoversAndTheOthersMakeRoom() throws {
+        let ids = (0..<4).map { _ in UUID() }
+        let widths = Dictionary(uniqueKeysWithValues: zip(ids, [100.0, 60, 80, 50].map { CGFloat($0) }))
+        // The leading edges are at 0, 110, 180 and 270.
+        var drag = try XCTUnwrap(ActivityDrag(id: ids[3], among: ids, widths: widths, spacing: 10))
+        XCTAssertNil(drag.destinationID)
+
+        drag.translation = -60
+        XCTAssertEqual(drag.destinationID, ids[2])
+        XCTAssertEqual(ids.map(drag.offset(of:)), [0, 0, 60, -60])
+
+        // It stops at the first place.
+        drag.translation = -900
+        XCTAssertEqual(drag.destinationID, ids[0])
+        XCTAssertEqual(ids.map(drag.offset(of:)), [60, 60, 60, -270])
+
+        var first = try XCTUnwrap(ActivityDrag(id: ids[0], among: ids, widths: widths, spacing: 10))
+        first.translation = 45
+        XCTAssertEqual(first.destinationID, ids[1])
+        XCTAssertEqual(ids.map(first.offset(of:)), [45, -110, 0, 0])
+        first.translation = 900
+        XCTAssertEqual(first.destinationID, ids[3])
+        XCTAssertEqual(first.offset(of: ids[0]), 220)
+
+        XCTAssertNil(ActivityDrag(id: UUID(), among: ids, widths: widths, spacing: 10))
+        // An activity that is not in the group stays where it is.
+        XCTAssertEqual(first.offset(of: UUID()), 0)
+    }
+
     func testHistoryShowsTheHoursOfASessionWhenTheyAreKnown() {
         let end = Date(timeIntervalSince1970: 1_704_110_400)
         var session = CompletedSession(id: UUID(), activityID: UUID(), titleSnapshot: "Writing", mode: .stopwatch, duration: .seconds(7_200), completedAt: end, deliveryState: .pending)

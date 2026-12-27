@@ -16,6 +16,9 @@ protocol SessionRepository {
     func renameActivity(_ id: UUID, to name: ActivityName) throws -> Activity
     func deleteActivity(_ id: UUID) throws
     func setActivityPinned(_ id: UUID, isPinned: Bool) throws
+    /// Moves an activity to the place of another one, which makes room for it.
+    /// Pinned activities come first, so both have to be pinned or both unpinned.
+    func moveActivity(_ id: UUID, toPlaceOf otherID: UUID) throws
     func activities() throws -> [Activity]
     func saveCompleted(_ session: CompletedSession) throws
     /// Leaves the delivery records as they are, so that nothing is sent twice.

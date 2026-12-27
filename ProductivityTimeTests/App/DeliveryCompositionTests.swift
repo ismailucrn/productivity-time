@@ -252,6 +252,7 @@ final class DeliveryCompositionTests: XCTestCase {
     func renameActivity(_ id: UUID, to name: ActivityName) throws -> Activity { throw SessionRepositoryError.activityNotFound }
     func deleteActivity(_ id: UUID) throws {}
     func setActivityPinned(_ id: UUID, isPinned: Bool) throws {}
+    func moveActivity(_ id: UUID, toPlaceOf otherID: UUID) throws {}
     func activities() throws -> [Activity] { activitiesValue }
     func saveCompleted(_ session: CompletedSession) throws { sessions.append(session); records += DeliveryDestination.allCases.map { DestinationDelivery(sessionID: session.id, destination: $0, phase: .pending, errorCategory: nil, retryNotBefore: nil) } }
     func updateCompletedSession(_ id: UUID, duration: Duration, completedAt: Date) throws {}

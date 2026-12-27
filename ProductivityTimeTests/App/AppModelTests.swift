@@ -31,6 +31,21 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.activities.first?.isPinned, true)
     }
 
+    func testMovingAnActivityRefreshesActivitiesAndKeepsTheSelection() throws {
+        let store = try SwiftDataStore(container: SwiftDataStore.makeInMemoryContainer())
+        let model = AppModel(repository: store, clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler())
+        _ = try model.createActivity(named: "Master")
+        _ = try model.createActivity(named: "Book")
+        let first = model.activities[0]
+        let second = model.activities[1]
+        model.selectActivity(first.id)
+
+        try model.moveActivity(second.id, toPlaceOf: first.id)
+
+        XCTAssertEqual(model.activities.map(\.id), [second.id, first.id])
+        XCTAssertEqual(model.selectedActivityID, first.id)
+    }
+
     func testDeleteClearsSelectionAndRejectsTheActiveActivity() throws {
         let repository = InMemorySessionRepository()
         let model = AppModel(repository: repository, clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler())
@@ -1006,6 +1021,7 @@ private final class InMemorySessionRepository: SessionRepository {
         let activity = storedActivities[index]
         storedActivities[index] = Activity(id: activity.id, name: activity.name, createdAt: activity.createdAt, isPinned: isPinned)
     }
+    func moveActivity(_ id: UUID, toPlaceOf otherID: UUID) throws {}
     func activities() throws -> [Activity] {
         storedActivities.sorted {
             if $0.isPinned != $1.isPinned { return $0.isPinned && !$1.isPinned }

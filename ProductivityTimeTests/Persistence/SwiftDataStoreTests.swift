@@ -57,6 +57,41 @@ final class SwiftDataStoreTests: XCTestCase {
         XCTAssertEqual(try reloadedStore.activities().map(\.isPinned), [true, false, false])
     }
 
+    func testMovedActivitiesKeepTheirOrderAndNewOnesComeLast() throws {
+        let ids = try addActivities(["Master", "Study", "Research", "Book"])
+
+        try store.moveActivity(ids[3], toPlaceOf: ids[0])
+        XCTAssertEqual(try store.activities().map(\.name.value), ["Book", "Master", "Study", "Research"])
+        try store.moveActivity(ids[0], toPlaceOf: ids[2])
+
+        let restartedStore = try SwiftDataStore(container: container)
+        XCTAssertEqual(try restartedStore.activities().map(\.name.value), ["Book", "Study", "Research", "Master"])
+        XCTAssertEqual(try restartedStore.activities().map(\.colorIndex), [3, 1, 2, 0])
+        _ = try restartedStore.createActivity(named: ActivityName("Design"), createdAt: Date(timeIntervalSince1970: 50))
+        XCTAssertEqual(try restartedStore.activities().last?.name.value, "Design")
+    }
+
+    func testMovingStaysAmongPinnedOrUnpinnedActivities() throws {
+        let ids = try addActivities(["Master", "Study", "Research", "Book"])
+        try store.setActivityPinned(ids[2], isPinned: true)
+
+        try store.moveActivity(ids[3], toPlaceOf: ids[2])
+        XCTAssertEqual(try store.activities().map(\.name.value), ["Research", "Master", "Study", "Book"])
+
+        try store.moveActivity(ids[3], toPlaceOf: ids[0])
+        XCTAssertEqual(try store.activities().map(\.name.value), ["Research", "Book", "Master", "Study"])
+
+        // Goes back to its own place, the third.
+        try store.setActivityPinned(ids[2], isPinned: false)
+        XCTAssertEqual(try store.activities().map(\.name.value), ["Book", "Master", "Research", "Study"])
+    }
+
+    private func addActivities(_ names: [String]) throws -> [UUID] {
+        try names.enumerated().map { index, name in
+            try store.createActivity(named: ActivityName(name), createdAt: Date(timeIntervalSince1970: 100 + Double(index))).id
+        }
+    }
+
     func testActivitiesGetDifferentColorsThatSurvivePinningAndDeletion() throws {
         let first = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
         let second = try store.createActivity(named: ActivityName("Writing"), createdAt: Date(timeIntervalSince1970: 200))

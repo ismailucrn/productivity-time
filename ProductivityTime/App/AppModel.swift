@@ -308,6 +308,12 @@ final class AppModel: ObservableObject {
         clearError()
     }
 
+    func moveActivity(_ id: UUID, toPlaceOf otherID: UUID) throws {
+        try repository.moveActivity(id, toPlaceOf: otherID)
+        activities = try repository.activities()
+        clearError()
+    }
+
     func selectActivity(_ activityID: UUID?) {
         selectedActivityID = activityID
         clearError()
