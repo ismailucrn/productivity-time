@@ -6,6 +6,8 @@ import SwiftUI
 enum Motion {
     /// Tabs, choices and panels.
     static var selection: Animation? { ease(0.22) }
+    /// What makes room for something else. Shorter, so that the two are hardly seen on top of each other.
+    static var leaving: Animation? { ease(0.11) }
     /// Starting, pausing and ending a session.
     static var session: Animation? { ease(0.24) }
     /// Sessions that are added to the history or deleted from it.
@@ -14,7 +16,7 @@ enum Motion {
     static var summary: Animation? { ease(0.38) }
 
     private static func ease(_ duration: Double) -> Animation? {
-        false ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: duration * (ProcessInfo.processInfo.environment["SLOW_MOTION"] == nil ? 1 : 12))
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: duration)
     }
 }
 
@@ -30,6 +32,9 @@ struct SoftTransition: Transition {
         content
             .offset(x: offset(in: phase))
             .opacity(phase.isIdentity ? 1 : 0)
+            .transaction { transaction in
+                if phase == .didDisappear, transaction.animation != nil { transaction.animation = Motion.leaving }
+            }
             .allowsHitTesting(phase != .didDisappear)
             .accessibilityHidden(phase == .didDisappear)
     }

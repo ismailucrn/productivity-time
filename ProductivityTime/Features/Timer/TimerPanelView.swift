@@ -194,6 +194,8 @@ struct TimerPanelView: View {
                 .fixedSize()
                 .accessibilityIdentifier("timer.status")
         }
+        // Moves as one, so that a text that fades out stays in line.
+        .geometryGroup()
     }
 
     private var statusText: Text {
@@ -242,13 +244,7 @@ struct TimerPanelView: View {
     @ViewBuilder
     private var controlGroups: some View {
         Button(action: primaryAction) {
-            HStack(spacing: 10) {
-                primarySymbol
-                Text(primaryTitle)
-                    .fixedSize()
-                    .id(primaryTitle)
-                    .transition(SoftTransition())
-            }
+            PrimaryLabel(title: primaryTitle, isRunning: model.activeSession?.state == .running)
             .frame(minWidth: 96)
         }
         .buttonStyle(PillButtonStyle(background: ink, foreground: .white, height: 60, horizontalPadding: 28, fontSize: 19))
@@ -297,18 +293,6 @@ struct TimerPanelView: View {
     }
 
     private let presets = [5, 25, 50]
-
-    private var primarySymbol: some View {
-        let shape = PlayPauseShape(pause: model.activeSession?.state == .running ? 1 : 0)
-        return ZStack {
-            shape
-            // Rounds the corners.
-            shape.stroke(style: StrokeStyle(lineWidth: 2, lineJoin: .round))
-        }
-        .frame(width: 15, height: 15)
-        .padding(1)
-        .accessibilityHidden(true)
-    }
 
     private var customDuration: some View {
         HStack(spacing: 4) {
@@ -391,6 +375,46 @@ struct TimerPanelView: View {
             from: activeSession.configuredDuration,
             fallback: minutes
         )
+    }
+}
+
+/// The symbol and the title of the main button.
+private struct PrimaryLabel: View {
+    let title: String
+    let isRunning: Bool
+    // A button updates its label without animation when it is clicked, so the label follows on its own.
+    @State private var shownTitle: String
+    @State private var pause: Double
+
+    init(title: String, isRunning: Bool) {
+        self.title = title
+        self.isRunning = isRunning
+        _shownTitle = State(initialValue: title)
+        _pause = State(initialValue: isRunning ? 1 : 0)
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                PlayPauseShape(pause: pause)
+                // Rounds the corners.
+                PlayPauseShape(pause: pause).stroke(style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+            }
+            .frame(width: 15, height: 15)
+            .padding(1)
+            .accessibilityHidden(true)
+            Text(shownTitle)
+                .fixedSize()
+                .id(shownTitle)
+                .transition(SoftTransition())
+        }
+        .geometryGroup()
+        .onChange(of: title) { _, title in
+            withAnimation(Motion.session) {
+                shownTitle = title
+                pause = isRunning ? 1 : 0
+            }
+        }
     }
 }
 
