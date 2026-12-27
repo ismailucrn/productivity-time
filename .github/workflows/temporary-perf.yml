@@ -1,0 +1,28 @@
+name: Performance (temporary)
+on:
+  push:
+    branches: [claude/project-thread-1jvodx]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [8f4ee098de5d9a754f99f585bf0e1e343128695b]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, ref: "${{ matrix.ref }}", path: app }
+      - run: python3 .perf/patch.py app
+      - working-directory: app
+        run: |
+          xcodebuild -project ProductivityTime.xcodeproj -scheme ProductivityTime -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath build ONLY_ACTIVE_ARCH=YES SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG build > build.log 2>&1 || { grep -E "error|BUILD" build.log; exit 1; }
+          grep -o -E -- " -O(none|size)? " build.log | sort | uniq -c
+      - run: .perf/run.sh app/build/Build/Products/Release/ProductivityTime.app
+        env:
+          SHOTS: stopwatch-3h timer-25min stopwatch-3h-summary stopwatch-3h-covered
+          STACKS: stopwatch-3h timer-25min stopwatch-3h-closed stopwatch-3h-summary
