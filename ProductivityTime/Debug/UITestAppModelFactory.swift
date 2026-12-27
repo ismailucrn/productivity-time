@@ -29,7 +29,9 @@ enum UITestAppModelFactory {
 
         let pausedStopwatch = "paused-stopwatch="
         if let argument = arguments.first(where: { $0.hasPrefix(pausedStopwatch) }), let seconds = Int(argument.dropFirst(pausedStopwatch.count)) {
-            try addPausedStopwatch(seconds: seconds, to: store)
+            let slept = "slept="
+            let sleep = arguments.first { $0.hasPrefix(slept) }.flatMap { Int($0.dropFirst(slept.count)) } ?? 0
+            try addPausedStopwatch(seconds: seconds, sleep: sleep, to: store)
         }
 
         if arguments.contains("summary-week") { try addSessionsThisWeek(to: store) }
@@ -45,8 +47,8 @@ enum UITestAppModelFactory {
         return model
     }
 
-    /// A session to resume, given as "paused-stopwatch=<seconds>".
-    private static func addPausedStopwatch(seconds: Int, to store: SwiftDataStore) throws {
+    /// A session to resume, given as "paused-stopwatch=<seconds>", of which the Mac slept "slept=<seconds>".
+    private static func addPausedStopwatch(seconds: Int, sleep: Int, to store: SwiftDataStore) throws {
         let activity = try store.createActivity(named: ActivityName("Writing"), createdAt: Date(timeIntervalSince1970: 1_704_067_000))
         try store.saveActive(ActiveSessionSnapshot(
             id: sessionID,
@@ -55,7 +57,8 @@ enum UITestAppModelFactory {
             mode: .stopwatch,
             configuredDuration: nil,
             duration: .seconds(seconds),
-            state: .paused
+            state: .paused,
+            undecidedSleep: .seconds(sleep)
         ))
     }
 

@@ -102,6 +102,8 @@ struct ActiveSessionPresentation: Equatable, Identifiable {
     let mode: SessionMode
     let state: TimerState
     let configuredDuration: Duration?
+    /// Time the Mac slept during this stopwatch, offered for taking out. Zero when there is nothing to offer.
+    var offeredSleep: Duration = .zero
 }
 
 enum ConnectionTestState: Equatable { case idle, testing, succeeded, failed }
@@ -133,6 +135,7 @@ final class AppModel: ObservableObject {
     private let notesSink: any NotesSessionSink
     private let notionSink: any NotionSessionSink
     private var runtime: ActiveRuntime?
+    private var sleepStart: SleepStart?
     private var counterVisible = true
     private var menuBarCounterEnabled = false
     private var counterTask: (any RefreshTask)?
@@ -331,6 +334,42 @@ final class AppModel: ObservableObject {
         if self.runtime != nil, runtime.engine.state == .idle { clearRuntime() }
     }
 
+    /// Remembers where a running stopwatch stands, to tell after waking how much of it was sleep.
+    func macWillSleep() {
+        guard let runtime, runtime.engine.mode == .stopwatch, runtime.engine.state == .running else {
+            sleepStart = nil
+            return
+        }
+        // The Mac can wake for background work and sleep again without the user, which is one sleep.
+        // If it has not slept since the last start, that sleep was called off, and a new one begins.
+        if let sleepStart, sleepStart.sessionID == runtime.id, hasSlept(since: sleepStart) { return }
+        sleepStart = SleepStart(sessionID: runtime.id, stopwatch: runtime.engine.displayDuration, asleep: clock.asleep)
+    }
+
+    func macDidWake() {
+        guard let start = sleepStart else { return }
+        sleepStart = nil
+        guard let runtime, runtime.id == start.sessionID, hasSlept(since: start) else { return }
+        // Measured on the stopwatch itself, so that time it was paused is never taken out.
+        self.runtime?.undecidedSleep += max(.zero, runtime.engine.displayDuration - start.stopwatch)
+        publishRuntime()
+        saveCheckpoint()
+    }
+
+    private func hasSlept(since start: SleepStart) -> Bool { clock.asleep - start.asleep > .seconds(1) }
+
+    /// Answers the offer to take the time the Mac slept out of the stopwatch.
+    func decideSleep(takeOut: Bool) throws {
+        guard let runtime else { throw AppModelError.noActiveSession }
+        clearError()
+        if takeOut { runtime.engine.takeOut(runtime.undecidedSleep) }
+        self.runtime?.undecidedSleep = .zero
+        publishRuntime()
+        // The clock now changes at another moment within each second.
+        rescheduleTasks()
+        saveCheckpoint()
+    }
+
     func setCounterVisible(_ isVisible: Bool) {
         updateCounterRefresh { counterVisible = isVisible }
     }
@@ -369,7 +408,7 @@ final class AppModel: ObservableObject {
         case .timer: .timer(configured: snapshot.configuredDuration ?? snapshot.duration)
         }
         let engine = TimerEngine(mode: mode, clock: clock, restoredDuration: snapshot.duration, state: .paused)
-        runtime = ActiveRuntime(id: snapshot.id, activityID: snapshot.activityID, title: snapshot.titleSnapshot, engine: engine)
+        runtime = ActiveRuntime(id: snapshot.id, activityID: snapshot.activityID, title: snapshot.titleSnapshot, engine: engine, undecidedSleep: snapshot.undecidedSleep)
         restorableSession = nil
         // This also replaces the stored session with the resumed one.
         try apply(engine.resume())
@@ -629,7 +668,7 @@ final class AppModel: ObservableObject {
         case .stopwatch: nil
         case let .timer(configured): configured
         }
-        return ActiveSessionSnapshot(id: runtime.id, activityID: runtime.activityID, titleSnapshot: runtime.title, mode: runtime.engine.mode == .stopwatch ? .stopwatch : .timer, configuredDuration: configuredDuration, duration: runtime.engine.displayDuration, state: .paused)
+        return ActiveSessionSnapshot(id: runtime.id, activityID: runtime.activityID, titleSnapshot: runtime.title, mode: runtime.engine.mode == .stopwatch ? .stopwatch : .timer, configuredDuration: configuredDuration, duration: runtime.engine.displayDuration, state: .paused, undecidedSleep: runtime.undecidedSleep)
     }
 
     private func publishRuntime() {
@@ -642,7 +681,7 @@ final class AppModel: ObservableObject {
         case .stopwatch: nil
         case let .timer(configured): configured
         }
-        activeSession = ActiveSessionPresentation(id: runtime.id, activityID: runtime.activityID, title: runtime.title, mode: runtime.engine.mode == .stopwatch ? .stopwatch : .timer, state: runtime.engine.state, configuredDuration: configuredDuration)
+        activeSession = ActiveSessionPresentation(id: runtime.id, activityID: runtime.activityID, title: runtime.title, mode: runtime.engine.mode == .stopwatch ? .stopwatch : .timer, state: runtime.engine.state, configuredDuration: configuredDuration, offeredSleep: runtime.undecidedSleep >= Self.shortestOfferedSleep ? runtime.undecidedSleep : .zero)
         displayedDuration = Self.shownDuration(runtime.engine.displayDuration, countsDown: runtime.engine.mode != .stopwatch)
     }
 
@@ -701,6 +740,8 @@ final class AppModel: ObservableObject {
     }
 
     private static let checkpointInterval = Duration.seconds(15)
+    /// Shorter sleeps are not worth a question. They add up until they are.
+    private static let shortestOfferedSleep = Duration.seconds(60)
 
     /// How long until the shown whole second changes. Refreshing right after each change keeps
     /// the clock from skipping a second.
@@ -844,4 +885,11 @@ private struct ActiveRuntime {
     let activityID: UUID
     let title: String
     let engine: TimerEngine
+    var undecidedSleep: Duration = .zero
+}
+
+private struct SleepStart {
+    let sessionID: UUID
+    let stopwatch: Duration
+    let asleep: Duration
 }

@@ -205,7 +205,8 @@ final class SwiftDataStoreTests: XCTestCase {
             mode: .timer,
             configuredDuration: .seconds(60),
             duration: .seconds(25),
-            state: .paused
+            state: .paused,
+            undecidedSleep: .seconds(10)
         )
         try store.saveActive(first)
         try store.saveActive(paused)
@@ -219,6 +220,7 @@ final class SwiftDataStoreTests: XCTestCase {
         XCTAssertEqual(restored.configuredDuration, .seconds(60))
         XCTAssertEqual(restored.duration, .seconds(25))
         XCTAssertEqual(restored.state, .paused)
+        XCTAssertEqual(restored.undecidedSleep, .seconds(10))
     }
 
     func testSingleSessionLookupMatchesTheHistory() throws {

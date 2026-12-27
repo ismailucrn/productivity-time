@@ -151,6 +151,12 @@ final class TimerEngine {
         }
     }
 
+    /// Takes time out of an active stopwatch, such as time during which the Mac slept.
+    func takeOut(_ duration: Duration) {
+        guard mode == .stopwatch, state != .idle else { return }
+        stopwatchAccumulated -= min(max(.zero, duration), displayDuration)
+    }
+
     func completeIfDue() -> TimerTransition {
         completeTimerIfDue() ?? .none
     }

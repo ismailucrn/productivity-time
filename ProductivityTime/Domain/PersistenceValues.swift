@@ -57,4 +57,6 @@ struct ActiveSessionSnapshot: Equatable, Sendable, Identifiable {
     let configuredDuration: Duration?
     let duration: Duration
     let state: TimerState
+    /// Time in `duration` that the Mac slept, while the user has not decided whether to keep it.
+    var undecidedSleep: Duration = .zero
 }

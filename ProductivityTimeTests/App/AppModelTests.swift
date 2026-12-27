@@ -175,6 +175,109 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.activeSession)
     }
 
+    private func makeStopwatchModel() throws -> (AppModel, TestClock, InMemorySessionRepository) {
+        let repository = InMemorySessionRepository()
+        let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
+        let model = AppModel(repository: repository, clock: clock, refreshScheduler: TestRefreshScheduler(), deliveryCoordinator: RecordingDeliveryCoordinator())
+        try model.startStopwatch(for: model.createActivity(named: "Writing").id)
+        clock.advance(by: .seconds(600))
+        return (model, clock, repository)
+    }
+
+    func testSleepIsOfferedAndTakenOutOnlyWhenChosen() throws {
+        for takeOut in [true, false] {
+            let (model, clock, repository) = try makeStopwatchModel()
+            model.macWillSleep()
+            clock.sleep(for: .seconds(1_800))
+            model.macDidWake()
+
+            XCTAssertEqual(model.activeSession?.offeredSleep, .seconds(1_800))
+            XCTAssertEqual(model.activeSession?.state, .running)
+            XCTAssertEqual(model.displayedDuration, .seconds(2_400))
+
+            clock.advance(by: .seconds(60))
+            try model.decideSleep(takeOut: takeOut)
+            XCTAssertEqual(model.activeSession?.offeredSleep, .zero)
+            clock.advance(by: .seconds(60))
+            try model.reset()
+
+            XCTAssertEqual(repository.savedCompletedSessions.map(\.duration), [.seconds(takeOut ? 720 : 2_520)])
+        }
+    }
+
+    func testSleepCanBeTakenOutWhilePaused() throws {
+        let (model, clock, _) = try makeStopwatchModel()
+        model.macWillSleep()
+        clock.sleep(for: .seconds(1_800))
+        model.macDidWake()
+        try model.pause()
+
+        try model.decideSleep(takeOut: true)
+
+        XCTAssertEqual(model.displayedDuration, .seconds(600))
+        XCTAssertEqual(model.activeSession?.state, .paused)
+    }
+
+    func testSleepWhilePausedIsNotOffered() throws {
+        let (model, clock, _) = try makeStopwatchModel()
+        try model.pause()
+        model.macWillSleep()
+        clock.sleep(for: .seconds(1_800))
+        model.macDidWake()
+
+        XCTAssertEqual(model.activeSession?.offeredSleep, .zero)
+        XCTAssertEqual(model.displayedDuration, .seconds(600))
+    }
+
+    func testShortSleepsAreOfferedOnceTheyAddUp() throws {
+        let (model, clock, _) = try makeStopwatchModel()
+        for expected in [Duration.zero, .seconds(80)] {
+            model.macWillSleep()
+            clock.sleep(for: .seconds(40))
+            model.macDidWake()
+            XCTAssertEqual(model.activeSession?.offeredSleep, expected)
+        }
+    }
+
+    func testBackgroundWakeCountsAsSleepButACalledOffSleepDoesNot() throws {
+        let (model, clock, _) = try makeStopwatchModel()
+        model.macWillSleep()
+        clock.advance(by: .seconds(300)) // Called off: the Mac stayed awake.
+        model.macWillSleep()
+        clock.sleep(for: .seconds(1_000))
+        clock.advance(by: .seconds(50)) // Awake in the background, without a wake notification.
+        model.macWillSleep()
+        clock.sleep(for: .seconds(1_000))
+        model.macDidWake()
+
+        XCTAssertEqual(model.activeSession?.offeredSleep, .seconds(2_050))
+    }
+
+    func testWakeWithoutSleepOffersNothing() throws {
+        let (model, clock, _) = try makeStopwatchModel()
+        model.macWillSleep()
+        clock.advance(by: .seconds(300))
+        model.macDidWake()
+
+        XCTAssertEqual(model.activeSession?.offeredSleep, .zero)
+    }
+
+    func testUnansweredSleepOfferSurvivesQuitting() throws {
+        let (model, clock, repository) = try makeStopwatchModel()
+        model.macWillSleep()
+        clock.sleep(for: .seconds(1_800))
+        model.macDidWake()
+        try model.snapshotForGracefulQuit()
+
+        let relaunched = AppModel(repository: repository, clock: clock, refreshScheduler: TestRefreshScheduler(), deliveryCoordinator: RecordingDeliveryCoordinator())
+        try relaunched.loadPersistedState()
+        try relaunched.resumeRestoredSession()
+
+        XCTAssertEqual(relaunched.activeSession?.offeredSleep, .seconds(1_800))
+        try relaunched.decideSleep(takeOut: true)
+        XCTAssertEqual(relaunched.displayedDuration, .seconds(600))
+    }
+
     func testResettingTimerBeforeZeroDoesNotSaveCompletedSession() throws {
         let repository = InMemorySessionRepository()
         let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
