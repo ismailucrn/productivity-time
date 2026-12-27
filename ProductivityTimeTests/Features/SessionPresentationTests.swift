@@ -228,7 +228,7 @@ final class SessionPresentationTests: XCTestCase {
 
     func testMovementUsesOnlyTheFramesItNeeds() {
         XCTAssertEqual(SteadyValue.framesPerSecond(pixelsPerSecond: 0), 1)
-        XCTAssertEqual(SteadyValue.framesPerSecond(pixelsPerSecond: 5), 10)
+        XCTAssertEqual(SteadyValue.framesPerSecond(pixelsPerSecond: 5), 5)
         XCTAssertEqual(SteadyValue.framesPerSecond(pixelsPerSecond: 200), 30)
         // The end of the first ring, with a radius of 64 points, goes around once in five minutes.
         let width = StopwatchRings.ringWidth(completedHours: 0)

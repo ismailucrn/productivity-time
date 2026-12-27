@@ -121,21 +121,9 @@ struct SteadyValue: Equatable {
         value + rate * min(Self.longestWait, max(0, now.timeIntervalSince(date)))
     }
 
-    /// Two frames for each pixel look the same as more, and slow movement needs very few.
+    /// One frame for each pixel is enough for soft colors that move slowly, and takes far fewer than the display can show.
     static func framesPerSecond(pixelsPerSecond: Double) -> Double {
-        min(30, max(1, abs(pixelsPerSecond) * 2))
-    }
-}
-
-/// Frames at a fixed rate, or only one when it is nil.
-///
-/// The `animation` schedule leaves frames out too, but it still wakes the app each time the display is refreshed.
-private struct FrameSchedule: TimelineSchedule {
-    let framesPerSecond: Double?
-
-    func entries(from startDate: Date, mode: Mode) -> AnySequence<Date> {
-        guard let framesPerSecond else { return AnySequence([startDate]) }
-        return AnySequence(sequence(first: startDate) { $0.addingTimeInterval(1 / framesPerSecond) })
+        min(30, max(1, abs(pixelsPerSecond)))
     }
 }
 
@@ -163,8 +151,9 @@ struct SteadyMotion<Content: View>: View {
 
     var body: some View {
         let isMoving = rate != 0 || isCatchingUp
-        TimelineView(FrameSchedule(
-            framesPerSecond: !isMoving || !isWindowOnScreen || reduceMotion ? nil : isCatchingUp ? 60 : framesPerSecond
+        TimelineView(.animation(
+            minimumInterval: isCatchingUp ? nil : 1 / framesPerSecond,
+            paused: !isMoving || !isWindowOnScreen || reduceMotion
         )) { context in
             content(reduceMotion ? value : isMoving ? steady.shown(at: context.date) : steady.value)
         }
