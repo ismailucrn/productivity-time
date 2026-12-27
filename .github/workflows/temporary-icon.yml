@@ -1,0 +1,27 @@
+name: Icon check (temporary)
+on:
+  push:
+    branches: [claude/project-thread-kou5b7]
+permissions:
+  contents: read
+jobs:
+  icon:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Package
+        run: bash scripts/package-macos.sh > /tmp/package.log 2>&1 || { tail -60 /tmp/package.log; exit 1; }
+      - name: Look at the icon
+        run: |
+          tail -8 /tmp/package.log
+          mkdir -p /tmp/out && cp ProductivityTime/Resources/ProductivityTime.icns ProductivityTime/Resources/ProductivityTime-Icon-Preview.png /tmp/out/
+          iconutil -c iconset -o /tmp/out/ProductivityTime.iconset ProductivityTime/Resources/ProductivityTime.icns
+          ditto dist/ProductivityTime.app /Applications/ProductivityTime.app
+          open /Applications/ProductivityTime.app; sleep 10
+          screencapture -x /tmp/out/dock.png
+          open /Applications; sleep 6
+          screencapture -x /tmp/out/finder.png
+      - uses: actions/upload-artifact@v4
+        with: { name: icon, path: /tmp/out }
