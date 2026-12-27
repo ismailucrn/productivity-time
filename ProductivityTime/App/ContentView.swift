@@ -4,6 +4,7 @@ struct ContentView: View {
     @EnvironmentObject private var model: AppModel
     @State private var openPanel: SidePanelKind?
     @StateObject private var windowVisibility = WindowVisibilityObserver()
+    @State private var hasRoomForWideSummary = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -13,8 +14,8 @@ struct ContentView: View {
                     .padding([.horizontal, .bottom], 14)
             }
             if let openPanel {
-                ZStack { panel(openPanel) }
-                    .frame(width: 360)
+                ZStack(alignment: .trailing) { panel(openPanel) }
+                    .frame(width: width(of: openPanel), alignment: .trailing)
                     .frame(maxHeight: .infinity)
                     .background(Color.panel)
                     .clipShape(RoundedRectangle(cornerRadius: 28))
@@ -30,6 +31,9 @@ struct ContentView: View {
         .onAppear { windowVisibility.bind(model: model) }
         .onDisappear { windowVisibility.update(state: .hidden) }
         .frame(minWidth: 820, minHeight: 560)
+        .onGeometryChange(for: Bool.self) { proxy in
+            SummaryPresentation.isWide(windowWidth: proxy.size.width)
+        } action: { hasRoomForWideSummary = $0 }
         // The palettes are light in both system appearances.
         .preferredColorScheme(.light)
         .alert("Resume previous session?", isPresented: Binding(get: { model.restorableSession != nil }, set: { _ in })) {
@@ -44,12 +48,19 @@ struct ContentView: View {
     private func panel(_ kind: SidePanelKind) -> some View {
         switch kind {
         case .summary:
-            SummaryView(onClose: closePanel)
+            SummaryView(isWide: hasRoomForWideSummary, onClose: closePanel)
+                .frame(width: width(of: kind))
                 .transition(SoftTransition(enteringFrom: -10))
         case .history:
             HistoryView(onClose: closePanel)
+                .frame(width: width(of: kind))
                 .transition(SoftTransition(enteringFrom: 10))
         }
+    }
+
+    /// The panels keep their own width while one replaces the other.
+    private func width(of kind: SidePanelKind) -> CGFloat {
+        kind == .summary && hasRoomForWideSummary ? SummaryPresentation.wideWidth : 360
     }
 
     private func closePanel() {
