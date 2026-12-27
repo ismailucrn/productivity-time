@@ -13,7 +13,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - run: xcodebuild $XCODE_ARGS build-for-testing 2>&1 | grep -E "error|warning: |BUILD" ; exit ${PIPESTATUS[0]}
+      - run: |
+          xcodebuild $XCODE_ARGS build-for-testing 2>&1 | grep -E "error|BUILD" ; exit ${PIPESTATUS[0]}
       - name: Film
         run: |
           mkdir -p f
@@ -39,6 +40,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - run: xcodebuild $XCODE_ARGS build-for-testing 2>&1 | grep -E "error|BUILD" ; exit ${PIPESTATUS[0]}
-      - run: xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeTests 2>&1 | grep -E "error|TEST|Executed" ; exit ${PIPESTATUS[0]}
-      - run: xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeUITests -skip-testing:ProductivityTimeUITests/ProductivityTimeUITests/testTemporaryMotionProbe 2>&1 | grep -E "error|TEST|Executed|failed" ; exit ${PIPESTATUS[0]}
+      - run: |
+          xcodebuild $XCODE_ARGS build-for-testing 2>&1 | grep -E "error|BUILD" ; exit ${PIPESTATUS[0]}
+      - run: |
+          xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeTests 2>&1 | grep -E "error|TEST|Executed" ; exit ${PIPESTATUS[0]}
+      - run: |
+          xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeUITests -skip-testing:ProductivityTimeUITests/ProductivityTimeUITests/testTemporaryMotionProbe 2>&1 | grep -E "error|TEST|Executed|failed" ; exit ${PIPESTATUS[0]}
