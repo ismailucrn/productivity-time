@@ -49,26 +49,33 @@ struct HistoryView: View {
                     description: Text("Completed stopwatch and timer sessions will appear here.")
                 )
             } else {
-                // A list, because only its rows can be swiped.
-                List(shownSessions) { session in
-                    row(for: session)
-                        .overlay(alignment: .top) { Color.panelControl.frame(height: 1) }
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("Delete", role: .destructive) { sessionPendingDeletion = session }
-                            Button("Edit") { edit(SessionDraft(editing: session)) }
-                                .tint(.panelControl)
-                        }
+                ScrollViewReader { proxy in
+                    // A list, because only its rows can be swiped.
+                    List(shownSessions) { session in
+                        row(for: session)
+                            .overlay(alignment: .top) { Color.panelControl.frame(height: 1) }
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button("Delete", role: .destructive) { sessionPendingDeletion = session }
+                                Button("Edit") { edit(SessionDraft(editing: session)) }
+                                    .tint(.panelControl)
+                            }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .scrollIndicators(.never)
+                    // Lines the rows up with the title, because a list adds its own margins.
+                    .padding(.horizontal, -8)
+                    .animation(Motion.list, value: shownSessions.map(\.id))
+                    .accessibilityIdentifier("history.list")
+                    .onChange(of: shownSessions.map(\.id)) { old, new in
+                        // Otherwise the list keeps its place, with a new first row out of sight above it.
+                        guard let added = new.first(where: { !old.contains($0) }) else { return }
+                        withAnimation(Motion.list) { proxy.scrollTo(added) }
+                    }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .scrollIndicators(.never)
-                // Lines the rows up with the title, because a list adds its own margins.
-                .padding(.horizontal, -8)
-                .animation(Motion.list, value: shownSessions.map(\.id))
-                .accessibilityIdentifier("history.list")
             }
         }
         .alert("Delete Session?", isPresented: Binding(get: { sessionPendingDeletion != nil }, set: { isPresented in
