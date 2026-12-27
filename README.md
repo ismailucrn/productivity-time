@@ -2,20 +2,6 @@
 
 A native macOS app for tracking focused activities with a stopwatch or countdown timer. Completed sessions are saved locally and delivered independently to Apple Notes and Notion.
 
-## Download
-
-### [⬇ Download Productivity Time for Mac](https://github.com/ismailucrn/productivity-time/releases/latest/download/ProductivityTime.dmg)
-
-Free, for macOS 14 or later, on Apple silicon and Intel Macs. You do not need a GitHub account.
-
-1. Open the downloaded `ProductivityTime.dmg` and drag **ProductivityTime** to **Applications**.
-2. Open the app from Applications. macOS may say that it cannot check the app, because the app is not notarized by Apple. Close that message.
-3. Go to **System Settings → Privacy & Security**, scroll down, and choose **Open Anyway**. You usually do this only once.
-
-To update, download the app again and replace the old one in Applications. The [releases page](https://github.com/ismailucrn/productivity-time/releases) lists what is new.
-
-## Screenshots
-
 ![A running stopwatch, with one ring for every five minutes](docs/screenshots/stopwatch.png)
 
 ![The summary of a month, with one day selected](docs/screenshots/summary.png)
@@ -35,6 +21,10 @@ To update, download the app again and replace the old one in Applications. The [
 - Delete a session from History, for example one you started by mistake. Swipe it to the left, or use the right-click menu. Copies already in Apple Notes or Notion stay there.
 - Resume or discard a session that was paused when the app quit. A running session is saved every 15 seconds, so it also survives a crash. Time while the app is closed is not counted.
 - Receive an optional macOS notification when a timer completes.
+
+## Download
+
+Download the latest macOS disk image from [ProductivityTime.dmg](https://github.com/ismailucrn/productivity-time/releases/latest/download/ProductivityTime.dmg). Open it and drag **ProductivityTime.app** to **Applications**. The app is ad hoc signed and not notarized, so macOS may require you to approve opening it in **System Settings → Privacy & Security**.
 
 ## Requirements
 
