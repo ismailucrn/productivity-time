@@ -485,27 +485,27 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["history.retry.notion.\(id)"].exists)
     }
 
-    func testHistoryDeletesASessionAfterConfirmation() {
+    func testHistoryContextMenuDeletesASessionAfterConfirmation() {
         let app = emptyFixtureApp()
         app.launchArguments.append("mixed-history")
         app.launch()
         app.buttons["history.show"].click()
-        let delete = app.buttons["history.delete.11111111-2222-3333-4444-555555555555"]
-        XCTAssertTrue(delete.waitForExistence(timeout: 5))
-        keepScreenshot(of: app.windows.firstMatch, named: "12-history-delete")
+        let session = app.descendants(matching: .any)["history.card"].staticTexts["Writing"]
+        XCTAssertTrue(session.waitForExistence(timeout: 5))
+        keepScreenshot(of: app.windows.firstMatch, named: "12-history")
 
-        delete.click()
+        chooseMenuItem("Delete", for: session, in: app)
         let confirmation = app.sheets.firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         keepScreenshot(of: app.windows.firstMatch, named: "13-history-delete-question")
         confirmation.buttons["Cancel"].click()
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(delete.exists)
+        XCTAssertTrue(session.exists)
 
-        delete.click()
+        chooseMenuItem("Delete", for: session, in: app)
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         confirmation.buttons["Delete"].click()
-        XCTAssertTrue(delete.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(session.waitForNonExistence(timeout: 5))
         // The activity itself stays.
         XCTAssertTrue(activityRow(named: "Writing", in: app).exists)
     }
@@ -515,16 +515,16 @@ final class ProductivityTimeUITests: XCTestCase {
         app.launchArguments.append("mixed-history")
         app.launch()
         app.buttons["history.show"].click()
-        let trash = app.buttons["history.delete.11111111-2222-3333-4444-555555555555"]
-        XCTAssertTrue(trash.waitForExistence(timeout: 5))
+        let session = app.descendants(matching: .any)["history.card"].staticTexts["Writing"]
+        XCTAssertTrue(session.waitForExistence(timeout: 5))
 
-        app.descendants(matching: .any)["history.card"].staticTexts["Writing"].swipeLeft()
+        session.swipeLeft()
         keepScreenshot(of: app.windows.firstMatch, named: "14-history-swipe")
         app.descendants(matching: .any)["history.card"].buttons["Delete"].click()
         let confirmation = app.sheets.firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         confirmation.buttons["Delete"].click()
-        XCTAssertTrue(trash.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(session.waitForNonExistence(timeout: 5))
     }
 
     func testVisibleActionsMenuDeletesTheSelectedActivity() {
