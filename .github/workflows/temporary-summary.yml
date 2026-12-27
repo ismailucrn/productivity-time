@@ -1,0 +1,44 @@
+name: Temporary summary pictures
+on:
+  push:
+    branches: [claude/project-thread-46qa2x]
+permissions:
+  contents: read
+env:
+  XCODE_ARGS: -project ProductivityTime.xcodeproj -scheme ProductivityTime -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData
+jobs:
+  pictures:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Build
+        run: |
+          xcodebuild $XCODE_ARGS build-for-testing 2>&1 | grep -E "error|warning: .*Summary|BUILD" ; exit ${PIPESTATUS[0]}
+      - name: Unit
+        run: |
+          xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeTests/SessionSummaryTests 2>&1 | grep -E "error|TEST|Executed" ; exit ${PIPESTATUS[0]}
+      - name: Pictures
+        if: ${{ !cancelled() }}
+        run: |
+          cat > /tmp/mode.swift <<'S'
+          import CoreGraphics
+          let d = CGMainDisplayID()
+          let o = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
+          let m = (CGDisplayCopyAllDisplayModes(d, o) as! [CGDisplayMode])
+          print("MODES", CGDisplayBounds(d), Set(m.map { "\($0.width)x\($0.height)" }).sorted())
+          if CommandLine.arguments.count > 1, let w = m.filter({ $0.width >= 1280 && $0.height >= 800 }).min(by: { $0.width < $1.width }) {
+            var c: CGDisplayConfigRef?
+            CGBeginDisplayConfiguration(&c); CGConfigureDisplayWithDisplayMode(c, d, w, nil)
+            print("SET", CGCompleteDisplayConfiguration(c, .permanently).rawValue, CGDisplayBounds(d))
+          }
+          S
+          pics() {
+            xcodebuild $XCODE_ARGS test-without-building -only-testing:ProductivityTimeUITests/ProductivityTimeUITests/testSummaryShowsDaysWeeksAndMonths -only-testing:ProductivityTimeUITests/ProductivityTimeUITests/testSummaryAndHistoryReplaceEachOtherAndEscapeCloses -resultBundlePath .build/$1.xcresult 2>&1 | grep -E "error|TEST|Executed" || true
+            xcrun xcresulttool export attachments --path .build/$1.xcresult --output-path .build/$1 >/dev/null
+            (cd .build/$1; python3 -c "import json; [print(a['exportedFileName'], a['suggestedHumanReadableName']) for t in json.load(open('manifest.json')) for a in t['attachments'] if 'summary' in a['suggestedHumanReadableName']]" > list.txt
+            while read -r f n; do sips -Z 1100 -s format jpeg -s formatOptions 55 "$f" --out "$f.jpg" >/dev/null && echo "IMG $1-$n $(base64 -i "$f.jpg" | tr -d '\n')"; done < list.txt)
+          }
+          swift /tmp/mode.swift; pics small
+          swift /tmp/mode.swift set; swift /tmp/mode.swift; pics large
