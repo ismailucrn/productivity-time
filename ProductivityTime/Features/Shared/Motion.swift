@@ -16,7 +16,7 @@ enum Motion {
     static var summary: Animation? { ease(0.38) }
 
     private static func ease(_ duration: Double) -> Animation? {
-        false ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: duration * (ProcessInfo.processInfo.environment["SLOW_MOTION"] == nil ? 1 : 12))
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: duration)
     }
 }
 
@@ -55,15 +55,11 @@ struct SlidingBackground<ID: Hashable>: View {
     let id: ID
     let namespace: Namespace.ID
     let color: Color
-    @State private var hasSettled = false
 
     var body: some View {
         Capsule()
             .fill(color)
             .matchedGeometryEffect(id: id, in: namespace, isSource: false)
-            // It first covers the whole row, and should not be seen to shrink from that.
-            .transaction { if !hasSettled { $0.animation = nil } }
-            .task { hasSettled = true }
             .accessibilityHidden(true)
     }
 }
