@@ -35,3 +35,9 @@ jobs:
           name: screenshots
           path: .build/screenshots
           if-no-files-found: ignore
+      - name: Temporary picture log
+        if: ${{ !cancelled() }}
+        run: |
+          cd .build/screenshots
+          python3 -c "import json; [print(a['exportedFileName'], a['suggestedHumanReadableName']) for t in json.load(open('manifest.json')) for a in t['attachments'] if 'history' in a['suggestedHumanReadableName']]" > list.txt
+          while read -r f n; do sips -Z 1100 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" >/dev/null && echo "IMG $n $(base64 -i "$f.jpg" | tr -d '\n')"; done < list.txt
