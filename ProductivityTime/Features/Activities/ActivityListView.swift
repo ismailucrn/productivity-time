@@ -11,7 +11,6 @@ struct ActivityDockView: View {
     @Namespace private var choice
     /// Whether the field for a new activity is open.
     @State private var isNaming = false
-    @FocusState private var isNameFocused: Bool
     @State private var widths: [UUID: CGFloat] = [:]
     @State private var drag: ActivityDrag?
     /// Where the drag began, among the activities.
@@ -123,9 +122,6 @@ struct ActivityDockView: View {
         .padding(.horizontal, 18)
         .frame(width: 180, height: 48)
         .background(Color.panelTrack, in: Capsule())
-        .focused($isNameFocused)
-        // Right when it appears, the field is not in the window yet and cannot take the focus.
-        .task { isNameFocused = true }
         .onSubmit(addActivity)
         .accessibilityIdentifier("activity.name")
     }
@@ -357,7 +353,8 @@ struct ActivityDrag {
     }
 }
 
-/// Goes behind the button and the field for a new activity, to close the field on Escape or a click elsewhere.
+/// Goes behind the button and the field for a new activity. It starts typing in the field when that opens,
+/// and closes it on Escape or a click elsewhere.
 ///
 /// It also holds the keyboard focus when the window opens. By itself, macOS starts typing in the first field it finds.
 private struct FocusRest: NSViewRepresentable {
@@ -371,7 +368,13 @@ private struct FocusRest: NSViewRepresentable {
 private final class FocusRestView: NSView {
     private static let escapeKey: UInt16 = 53
 
-    var onDismiss: (() -> Void)?
+    var onDismiss: (() -> Void)? {
+        didSet {
+            guard oldValue == nil, onDismiss != nil else { return }
+            // The field is not in the window yet. A SwiftUI focus state, set when the field appears, comes too early as well.
+            DispatchQueue.main.async { [weak self] in self?.focusField() }
+        }
+    }
     private var eventMonitor: Any?
 
     override var acceptsFirstResponder: Bool { true }
@@ -389,6 +392,16 @@ private final class FocusRestView: NSView {
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
             self?.handle(event) == true ? nil : event
         }
+    }
+
+    private func focusField() {
+        guard onDismiss != nil, let window, let content = window.contentView else { return }
+        let field = Self.textFields(in: content).first { $0.isEditable && convert($0.bounds, from: $0).intersects(bounds) }
+        if let field { window.makeFirstResponder(field) }
+    }
+
+    private static func textFields(in view: NSView) -> [NSTextField] {
+        view.subviews.flatMap { subview in (subview as? NSTextField).map { [$0] } ?? textFields(in: subview) }
     }
 
     @objc private func dismiss() {
