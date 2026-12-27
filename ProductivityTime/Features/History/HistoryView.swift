@@ -4,9 +4,19 @@ struct HistoryView: View {
     @EnvironmentObject private var model: AppModel
     let onClose: () -> Void
     @State private var sessionPendingDeletion: CompletedSession?
+    @State private var draft: SessionDraft?
 
     var body: some View {
+        if let draft {
+            SessionEditorView(draft: draft) { self.draft = nil }
+        } else {
+            history
+        }
+    }
+
+    private var history: some View {
         SidePanel(title: "History", identifier: "history", onClose: onClose) {
+            addButton
             if model.completedSessions.isEmpty {
                 ContentUnavailableView(
                     "No Completed Sessions",
@@ -23,6 +33,8 @@ struct HistoryView: View {
                         .listRowBackground(Color.clear)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button("Delete", role: .destructive) { sessionPendingDeletion = session }
+                            Button("Edit") { draft = SessionDraft(editing: session) }
+                                .tint(.panelControl)
                         }
                 }
                 .listStyle(.plain)
@@ -42,6 +54,19 @@ struct HistoryView: View {
         } message: { session in
             Text(SessionPresentation.deletionMessage(for: session, deliveries: model.deliveryRecordsBySessionID[session.id] ?? [:]))
         }
+    }
+
+    private var addButton: some View {
+        Button {
+            guard let activity = model.displayedActivity ?? model.activities.first else { return }
+            draft = SessionDraft(newSessionFor: activity.id, completedAt: .now)
+        } label: {
+            Label("Add Session", systemImage: "plus")
+        }
+        .buttonStyle(PillButtonStyle(background: .panelControl, foreground: .white, height: 40, horizontalPadding: 16, fontSize: 14))
+        .disabled(model.activities.isEmpty)
+        .help(model.activities.isEmpty ? "Add an activity first" : "Add a session you forgot to track")
+        .accessibilityIdentifier("history.add")
     }
 
     private func delete(_ session: CompletedSession) {
@@ -89,6 +114,7 @@ struct HistoryView: View {
         .padding(.vertical, 14)
         .contentShape(Rectangle())
         .contextMenu {
+            Button("Edit") { draft = SessionDraft(editing: session) }
             Button("Delete", role: .destructive) { sessionPendingDeletion = session }
         }
     }

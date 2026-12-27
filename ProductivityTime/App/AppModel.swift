@@ -56,6 +56,8 @@ enum AppModelError: Error, Equatable {
     case activeSessionAlreadyExists
     case activityNotFound
     case noActiveSession
+    case invalidSessionDuration
+    case sessionEndsInTheFuture
 }
 
 @MainActor
@@ -383,6 +385,29 @@ final class AppModel: ObservableObject {
         try refreshDeliveryRecords()
     }
 
+    /// Records a session that was not tracked. It is delivered like any other completed session.
+    func addCompletedSession(for activityID: UUID, duration: Duration, completedAt: Date) throws {
+        guard let activity = activities.first(where: { $0.id == activityID }) else { throw AppModelError.activityNotFound }
+        try validate(duration: duration, completedAt: completedAt)
+        try repository.saveCompleted(CompletedSession(id: UUID(), activityID: activity.id, titleSnapshot: activity.name.value, mode: .stopwatch, duration: duration, completedAt: completedAt, deliveryState: .pending))
+        try refreshHistory()
+        clearError()
+        deliverAllPendingInBackground()
+    }
+
+    /// Copies that already reached Apple Notes or Notion keep the old time.
+    func updateCompletedSession(_ id: UUID, duration: Duration, completedAt: Date) throws {
+        try validate(duration: duration, completedAt: completedAt)
+        try repository.updateCompletedSession(id, duration: duration, completedAt: completedAt)
+        try refreshHistory()
+        clearError()
+    }
+
+    private func validate(duration: Duration, completedAt: Date) throws {
+        guard duration > .zero else { throw AppModelError.invalidSessionDuration }
+        guard completedAt <= clock.date else { throw AppModelError.sessionEndsInTheFuture }
+    }
+
     /// Copies that already reached Apple Notes or Notion stay there.
     func deleteCompletedSession(_ id: UUID) throws {
         try repository.deleteCompletedSession(id)
@@ -569,6 +594,10 @@ final class AppModel: ObservableObject {
             "Another session is already active. End it before you start a new one."
         case AppModelError.noActiveSession:
             "There is no active session."
+        case AppModelError.invalidSessionDuration:
+            "Enter a duration longer than zero."
+        case AppModelError.sessionEndsInTheFuture:
+            "A session cannot finish in the future."
         default:
             "Your changes could not be saved. \(error.localizedDescription)"
         }

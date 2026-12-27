@@ -527,6 +527,67 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(trash.waitForNonExistence(timeout: 5))
     }
 
+    func testForgottenSessionCanBeAddedFromHistory() {
+        let app = emptyFixtureApp()
+        app.launch()
+        app.buttons["history.show"].click()
+        XCTAssertTrue(app.buttons["history.add"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["history.add"].isEnabled)
+        addActivity(named: "Reading", in: app)
+        addActivity(named: "Writing", in: app)
+
+        app.buttons["history.add"].click()
+        let hours = app.textFields["session-editor.hours"]
+        XCTAssertTrue(hours.waitForExistence(timeout: 5))
+        replaceText(of: hours, with: "1")
+        replaceText(of: app.textFields["session-editor.minutes"], with: "20")
+        keepScreenshot(of: app.windows.firstMatch, named: "16-session-add")
+        app.descendants(matching: .any)["session-editor.activity"].click()
+        app.menuItems["Reading"].click()
+        app.buttons["session-editor.save"].click()
+
+        let history = app.descendants(matching: .any)["history.card"]
+        XCTAssertTrue(history.staticTexts["1 hr 20 min"].waitForExistence(timeout: 5))
+        XCTAssertTrue(history.staticTexts["Reading"].exists)
+        keepScreenshot(of: app.windows.firstMatch, named: "17-session-added")
+    }
+
+    func testRecordedSessionTimeCanBeCorrected() {
+        let app = emptyFixtureApp()
+        app.launchArguments.append("mixed-history")
+        app.launch()
+        app.buttons["history.show"].click()
+        let history = app.descendants(matching: .any)["history.card"]
+        let session = history.staticTexts["Writing"]
+        XCTAssertTrue(session.waitForExistence(timeout: 5))
+
+        chooseMenuItem("Edit", for: session, in: app)
+        let minutes = app.textFields["session-editor.minutes"]
+        XCTAssertTrue(minutes.waitForExistence(timeout: 5))
+        XCTAssertEqual(minutes.value as? String, "25")
+        replaceText(of: minutes, with: "10")
+        XCTAssertEqual(text(of: app.staticTexts["session-editor.note"]), "The copy in Apple Notes keeps the old time.")
+        keepScreenshot(of: app.windows.firstMatch, named: "18-session-edit")
+
+        // Escape goes back to the history without saving.
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        XCTAssertTrue(history.staticTexts["25 min"].waitForExistence(timeout: 5))
+
+        session.swipeLeft()
+        keepScreenshot(of: app.windows.firstMatch, named: "19-session-swipe")
+        history.buttons["Edit"].click()
+        XCTAssertTrue(minutes.waitForExistence(timeout: 5))
+        replaceText(of: minutes, with: "10")
+        app.buttons["session-editor.save"].click()
+        XCTAssertTrue(history.staticTexts["10 min"].waitForExistence(timeout: 5))
+    }
+
+    private func replaceText(of field: XCUIElement, with text: String) {
+        field.click()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(text)
+    }
+
     func testVisibleActionsMenuDeletesTheSelectedActivity() {
         let app = emptyFixtureApp()
         app.launch()

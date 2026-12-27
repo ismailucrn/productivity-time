@@ -102,10 +102,15 @@ final class SwiftDataStore: SessionRepository {
         try context.save()
     }
 
+    func updateCompletedSession(_ id: UUID, duration: Duration, completedAt: Date) throws {
+        let record = try fetchSession(id)
+        record.durationSeconds = duration.timeInterval
+        record.completedAt = completedAt
+        try context.save()
+    }
+
     func deleteCompletedSession(_ id: UUID) throws {
-        var descriptor = FetchDescriptor<SessionRecord>(predicate: #Predicate { $0.id == id })
-        descriptor.fetchLimit = 1
-        guard let record = try context.fetch(descriptor).first else { throw SessionRepositoryError.sessionNotFound }
+        let record = try fetchSession(id)
         try destinationRecords(for: id).forEach(context.delete)
         context.delete(record)
         try context.save()
@@ -262,6 +267,13 @@ final class SwiftDataStore: SessionRepository {
         guard let record = try context.fetch(descriptor).first else {
             throw SessionRepositoryError.activityNotFound
         }
+        return record
+    }
+
+    private func fetchSession(_ id: UUID) throws -> SessionRecord {
+        var descriptor = FetchDescriptor<SessionRecord>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        guard let record = try context.fetch(descriptor).first else { throw SessionRepositoryError.sessionNotFound }
         return record
     }
 
