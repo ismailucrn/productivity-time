@@ -149,7 +149,7 @@ private struct RingsLayers: View, Animatable {
     let palette: ActivityPalette
     var ringWidth: Double
 
-    var animatableData: Double {
+    nonisolated var animatableData: Double {
         get { ringWidth }
         set { ringWidth = newValue }
     }

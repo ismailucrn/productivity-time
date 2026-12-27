@@ -565,7 +565,7 @@ struct WindowVisibilityAttachment: NSViewRepresentable {
     }
 }
 
-private final class VisibilityAttachmentView: NSView {
+final class VisibilityAttachmentView: NSView {
     weak var observer: WindowVisibilityObserver?
 
     init(observer: WindowVisibilityObserver) {
