@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [8f4ee098de5d9a754f99f585bf0e1e343128695b]
+        ref: [ae15dfc832b8c85988e4dcf6f583b59d937642e3]
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -24,5 +24,5 @@ jobs:
           grep -o -E -- " -O(none|size)? " build.log | sort | uniq -c
       - run: .perf/run.sh app/build/Build/Products/Release/ProductivityTime.app
         env:
-          SHOTS: stopwatch-3h timer-25min stopwatch-3h-summary stopwatch-3h-covered
+          SHOTS: stopwatch-3h-closed stopwatch-3h-history stopwatch-3h timer-25min stopwatch-3h-summary stopwatch-3h-covered
           STACKS: stopwatch-3h timer-25min stopwatch-3h-closed stopwatch-3h-summary

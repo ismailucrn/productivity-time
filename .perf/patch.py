@@ -19,8 +19,9 @@ edit("Debug/UITestAppModelFactory.swift", [
     ("SwiftDataStore(container: SwiftDataStore.makeInMemoryContainer())", "SwiftDataStore(container: SwiftDataStore.makeApplicationContainer())", True),
     ("let model = AppModel(\n", "try PerfScenario.seed(store)\n        let model = AppModel(\n", True),
     ("deliveryCoordinator: UITestNoopDeliveryCoordinator(),\n", "deliveryCoordinator: UITestNoopDeliveryCoordinator(),\n            notificationScheduler: PerfNoNotifications(),\n", True),
-    ("try model.loadPersistedState()\n", "try model.loadPersistedState()\n        try PerfScenario.begin(model)\n", True),
+    ("        try model.loadPersistedState()\n", "", True),
 ])
+edit("App/AppLifecycleController.swift", [("try model.loadPersistedState()\n", "try model.loadPersistedState()\n        try PerfScenario.begin(model)\n", True)])
 with (root / "Debug/UITestAppModelFactory.swift").open("a") as f: f.write('''
 import AppKit
 import SwiftUI
@@ -53,13 +54,14 @@ import SwiftUI
     static func arrange() {
         NSApp.activate(ignoringOtherApps: true)
         guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) else { return print("no window") }
-        window.setFrame(NSRect(x: 40, y: 40, width: 1080, height: 700), display: true)
+        window.setFrame(NSRect(x: 40, y: 160, width: 1080, height: 700), display: true)
         window.makeKeyAndOrderFront(nil)
         if arguments.contains("perf-closed") { window.close() }
         if arguments.contains("perf-covered") {
             let cover = NSWindow(contentRect: window.frame.insetBy(dx: -30, dy: -30), styleMask: [.borderless], backing: .buffered, defer: false)
             cover.isOpaque = true
             cover.backgroundColor = .gray
+            cover.level = .floating
             cover.orderFront(nil)
             Self.cover = cover
         }
