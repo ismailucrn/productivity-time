@@ -66,7 +66,7 @@ struct SessionEditorView: View {
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
-            .buttonStyle(TileButtonStyle())
+            .buttonStyle(.plain)
             .accessibilityLabel("Activity, \(activity?.name.value ?? "none")")
             .accessibilityIdentifier("session-editor.activity")
         }
@@ -77,7 +77,12 @@ struct SessionEditorView: View {
         return HStack(spacing: 12) {
             Text(name).lineLimit(1)
             Spacer(minLength: 0)
-            if canChange { Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .bold)) }
+            if canChange {
+                // Hidden, because each visible part of a menu's label becomes a menu of its own for VoiceOver.
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 12, weight: .bold))
+                    .accessibilityHidden(true)
+            }
         }
         .font(.system(size: 16, weight: .bold))
         .padding(.horizontal, 16)
@@ -156,13 +161,6 @@ struct SessionEditorView: View {
         } catch {
             model.record(error)
         }
-    }
-}
-
-/// Shows the label as it is, because the plain style puts a second button into the accessibility tree.
-private struct TileButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
