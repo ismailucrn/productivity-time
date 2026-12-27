@@ -8,13 +8,20 @@ struct SummaryView: View {
     let onClose: () -> Void
     @State private var period = Period.today
     @State private var selectedDay: Date?
+    @Namespace private var periodChoice
 
     var body: some View {
         SidePanel(title: "Summary", identifier: "summary", onClose: onClose) {
             periodPicker
             // Moves on to the new day when the panel stays open past midnight.
             TimelineView(.everyMinute) { context in
-                content(for: WeekSummary(sessions: model.completedSessions, now: context.date, calendar: .current))
+                let week = WeekSummary(sessions: model.completedSessions, now: context.date, calendar: .current)
+                ZStack {
+                    GrowingIn { growth in content(for: week, growth: growth) }
+                        .id(period)
+                        .transition(SoftTransition(enteringFrom: period == .week ? 10 : -10))
+                }
+                .animation(Motion.summary, value: model.completedSessions)
             }
         }
     }
@@ -24,6 +31,7 @@ struct SummaryView: View {
             periodButton("Today", .today, identifier: "summary.today")
             periodButton("This Week", .week, identifier: "summary.week")
         }
+        .background { SlidingBackground(id: period, namespace: periodChoice, color: .white) }
         .padding(3)
         .background(Color.panelControl, in: Capsule())
         .accessibilityElement(children: .contain)
@@ -33,23 +41,26 @@ struct SummaryView: View {
     private func periodButton(_ title: String, _ value: Period, identifier: String) -> some View {
         let isSelected = period == value
         return Button {
-            period = value
-            selectedDay = nil
+            withAnimation(Motion.selection) {
+                period = value
+                selectedDay = nil
+            }
         } label: {
             Text(title).frame(width: 152)
         }
         .buttonStyle(PillButtonStyle(
-            background: isSelected ? .white : .clear,
             foreground: isSelected ? .panel : .white,
             height: 44,
             horizontalPadding: 0,
             fontSize: 14
         ))
+        .slidingBackgroundTarget(value, in: periodChoice)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(identifier)
     }
 
-    private func content(for week: WeekSummary) -> some View {
+    /// The bars and rows fill up with `growth`, from 0 to 1.
+    private func content(for week: WeekSummary, growth: Double) -> some View {
         let chosenDay = period == .today ? week.today : week.days.first { $0.start == selectedDay }
         let totals = chosenDay?.totals ?? week.totals
         return ScrollView {
@@ -61,11 +72,14 @@ struct SummaryView: View {
                         .foregroundStyle(Color.panelSecondaryText)
                         .accessibilityIdentifier("summary.caption")
                 }
-                if period == .week { columns(for: week) }
+                // A text that changes its width while animated is cut off.
+                .transaction { $0.animation = nil }
+                if period == .week { columns(for: week, growth: growth) }
                 if !totals.activities.isEmpty {
                     VStack(spacing: 6) {
                         ForEach(totals.activities) { total in
-                            row(for: total, share: totals.share(of: total), isFirst: total.id == totals.activities.first?.id)
+                            row(for: total, share: totals.share(of: total) * growth, isFirst: total.id == totals.activities.first?.id)
+                                .transition(SoftTransition())
                         }
                     }
                 }
@@ -111,25 +125,26 @@ struct SummaryView: View {
 
     // MARK: Days
 
-    private func columns(for week: WeekSummary) -> some View {
+    private func columns(for week: WeekSummary, growth: Double) -> some View {
         let longest = week.days.map(\.totals.duration).max() ?? .zero
         return HStack(spacing: 0) {
             ForEach(week.days) { day in
                 if day.id != week.days.first?.id { Spacer(minLength: 0) }
-                column(for: day, longest: longest, isToday: day == week.today)
+                column(for: day, longest: longest, growth: growth, isToday: day == week.today)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Days of this week")
     }
 
-    private func column(for day: WeekSummary.Day, longest: Duration, isToday: Bool) -> some View {
+    private func column(for day: WeekSummary.Day, longest: Duration, growth: Double, isToday: Bool) -> some View {
         let isSelected = day.start == selectedDay
         let time = day.totals.sessionCount == 0 ? "No sessions" : SummaryPresentation.totalText(for: day.totals.duration)
         let description = "\(day.start.formatted(.dateTime.weekday(.wide))): \(time)"
-        return Button { selectedDay = isSelected ? nil : day.start } label: {
+        return Button { withAnimation(Motion.summary) { selectedDay = isSelected ? nil : day.start } } label: {
             VStack(spacing: 8) {
                 stack(for: day.totals, longest: longest)
+                    .scaleEffect(y: growth, anchor: .bottom)
                     .opacity(selectedDay == nil || isSelected ? 1 : 0.45)
                     .frame(width: 34, height: SummaryPresentation.columnHeight, alignment: .bottom)
                     .clipShape(RoundedRectangle(cornerRadius: 10))

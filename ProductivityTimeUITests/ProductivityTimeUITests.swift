@@ -284,11 +284,11 @@ final class ProductivityTimeUITests: XCTestCase {
 
         app.buttons["history.show"].click()
         XCTAssertTrue(history.waitForExistence(timeout: 5))
-        XCTAssertFalse(summary.exists)
+        XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
 
         app.buttons["summary.show"].click()
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
-        XCTAssertFalse(history.exists)
+        XCTAssertTrue(history.waitForNonExistence(timeout: 5))
 
         app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
         XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
