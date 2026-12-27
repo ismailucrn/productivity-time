@@ -18,6 +18,8 @@ protocol SessionRepository {
     func setActivityPinned(_ id: UUID, isPinned: Bool) throws
     func activities() throws -> [Activity]
     func saveCompleted(_ session: CompletedSession) throws
+    /// Leaves the delivery records as they are, so that nothing is sent twice.
+    func updateCompletedSession(_ id: UUID, duration: Duration, completedAt: Date) throws
     /// Also deletes the delivery records of the session, so that nothing more is sent for it.
     func deleteCompletedSession(_ id: UUID) throws
     func completedSessions() throws -> [CompletedSession]

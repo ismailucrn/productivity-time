@@ -144,6 +144,48 @@ final class SessionPresentationTests: XCTestCase {
         ringPath(tone, at: seconds).boundingRect
     }
 
+    func testSessionDraftReadsTypedTime() {
+        var draft = SessionDraft(newSessionFor: UUID(), completedAt: .now)
+        XCTAssertEqual(draft.duration, .seconds(1_800))
+        draft.hoursText = "1"
+        draft.minutesText = ""
+        XCTAssertEqual(draft.duration, .seconds(3_600))
+        draft.hoursText = ""
+        draft.minutesText = "90"
+        XCTAssertEqual(draft.duration, .seconds(5_400))
+        for text in ["0", "", "abc", "-5", "99999999999999999999"] {
+            draft.minutesText = text
+            XCTAssertNil(draft.duration, text)
+        }
+    }
+
+    func testSessionDraftKeepsSecondsUntilTheTimeIsChanged() {
+        func draft(seconds: Int) -> SessionDraft {
+            SessionDraft(editing: CompletedSession(id: UUID(), activityID: UUID(), titleSnapshot: "Writing", mode: .stopwatch, duration: .seconds(seconds), completedAt: .now, deliveryState: .pending))
+        }
+        var long = draft(seconds: 5_430)
+        XCTAssertEqual([long.hoursText, long.minutesText], ["1", "30"])
+        XCTAssertEqual(long.duration, .seconds(5_430))
+        long.minutesText = "15"
+        XCTAssertEqual(long.duration, .seconds(4_500))
+        XCTAssertEqual(draft(seconds: 20).duration, .seconds(20))
+    }
+
+    func testEditingNoteNamesOnlyThePlacesWithACopy() {
+        func delivery(_ destination: DeliveryDestination, _ phase: DeliveryPhase) -> DestinationDelivery {
+            DestinationDelivery(sessionID: UUID(), destination: destination, phase: phase, errorCategory: nil, retryNotBefore: nil)
+        }
+        XCTAssertNil(SessionPresentation.editingNote(deliveries: [.appleNotes: delivery(.appleNotes, .pending), .notion: delivery(.notion, .failed)]))
+        XCTAssertEqual(
+            SessionPresentation.editingNote(deliveries: [.appleNotes: delivery(.appleNotes, .delivered)]),
+            "The copy in Apple Notes keeps the old time."
+        )
+        XCTAssertEqual(
+            SessionPresentation.editingNote(deliveries: [.appleNotes: delivery(.appleNotes, .delivered), .notion: delivery(.notion, .delivering)]),
+            "The copies in Apple Notes and Notion keep the old time."
+        )
+    }
+
     func testMinutesStayWithinTheSupportedRange() {
         XCTAssertEqual(TimerPanelPresentation.clampedMinutes(0), 1)
         XCTAssertEqual(TimerPanelPresentation.clampedMinutes(27), 27)

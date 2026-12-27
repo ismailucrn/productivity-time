@@ -187,6 +187,26 @@ final class DestinationDeliveryStoreTests: XCTestCase {
         XCTAssertEqual(try store.deliveryRecords(for: session.id).first?.phase, .delivered)
     }
 
+    // Would fail if a correction were lost, or sent a delivered session a second time.
+    func testCorrectingASessionPersistsAndKeepsItsDeliveryStates() throws {
+        let session = try saveSession()
+        _ = try store.claimDelivery(sessionID: session.id, destination: .appleNotes, at: .now)
+        try store.markDeliverySucceeded(sessionID: session.id, destination: .appleNotes)
+
+        try store.updateCompletedSession(session.id, duration: .seconds(1_800), completedAt: Date(timeIntervalSince1970: 150))
+
+        let restartedStore = try SwiftDataStore(container: container)
+        let stored = try XCTUnwrap(restartedStore.completedSession(session.id))
+        XCTAssertEqual(stored.duration, .seconds(1_800))
+        XCTAssertEqual(stored.completedAt, Date(timeIntervalSince1970: 150))
+        XCTAssertEqual(stored.titleSnapshot, session.titleSnapshot)
+        XCTAssertEqual(try restartedStore.pendingDeliveryRecords(for: .appleNotes, at: .now), [])
+        XCTAssertEqual(try restartedStore.pendingDeliveryRecords(for: .notion, at: .now).map(\.sessionID), [session.id])
+        XCTAssertThrowsError(try store.updateCompletedSession(UUID(), duration: .seconds(1), completedAt: .now)) { error in
+            XCTAssertEqual(error as? SessionRepositoryError, .sessionNotFound)
+        }
+    }
+
     func testDeletingASessionRemovesItAndItsDeliveryJobsForGood() throws {
         let session = try saveSession()
         let kept = CompletedSession(id: UUID(), activityID: session.activityID, titleSnapshot: "Writing", mode: .stopwatch, duration: .seconds(5), completedAt: session.completedAt, deliveryState: .pending)

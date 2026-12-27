@@ -76,6 +76,61 @@ final class AppModelTests: XCTestCase {
         }
     }
 
+    func testAddingAForgottenSessionRecordsAndDeliversItWithoutTouchingTheRunningOne() async throws {
+        let repository = InMemorySessionRepository()
+        let clock = TestClock(date: Date(timeIntervalSince1970: 100_000))
+        let coordinator = RecordingDeliveryCoordinator()
+        let model = AppModel(repository: repository, clock: clock, refreshScheduler: TestRefreshScheduler(), deliveryCoordinator: coordinator)
+        let activity = try model.createActivity(named: "Writing")
+        try model.startStopwatch(for: activity.id)
+        let finished = Date(timeIntervalSince1970: 50_000)
+
+        try model.addCompletedSession(for: activity.id, duration: .seconds(5_400), completedAt: finished)
+
+        XCTAssertEqual(model.completedSessions.map(\.titleSnapshot), ["Writing"])
+        XCTAssertEqual(model.completedSessions.map(\.duration), [.seconds(5_400)])
+        XCTAssertEqual(model.completedSessions.map(\.completedAt), [finished])
+        XCTAssertEqual(model.activeSession?.state, .running)
+        let delivered = await coordinator.waitForDeliverAllCallCount(1)
+        XCTAssertTrue(delivered)
+    }
+
+    func testImpossibleSessionTimesAreRejected() throws {
+        let repository = InMemorySessionRepository()
+        let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
+        let model = AppModel(repository: repository, clock: clock, refreshScheduler: TestRefreshScheduler(), deliveryCoordinator: RecordingDeliveryCoordinator())
+        let activity = try model.createActivity(named: "Writing")
+
+        XCTAssertThrowsError(try model.addCompletedSession(for: activity.id, duration: .zero, completedAt: clock.date)) { error in
+            XCTAssertEqual(error as? AppModelError, .invalidSessionDuration)
+        }
+        XCTAssertThrowsError(try model.addCompletedSession(for: activity.id, duration: .seconds(60), completedAt: clock.date.addingTimeInterval(1))) { error in
+            XCTAssertEqual(error as? AppModelError, .sessionEndsInTheFuture)
+        }
+        XCTAssertThrowsError(try model.addCompletedSession(for: UUID(), duration: .seconds(60), completedAt: clock.date)) { error in
+            XCTAssertEqual(error as? AppModelError, .activityNotFound)
+        }
+        XCTAssertTrue(repository.savedCompletedSessions.isEmpty)
+    }
+
+    func testCorrectingASessionPublishesTheNewTime() throws {
+        let repository = InMemorySessionRepository()
+        let clock = TestClock(date: Date(timeIntervalSince1970: 100_000))
+        let model = AppModel(repository: repository, clock: clock, refreshScheduler: TestRefreshScheduler(), deliveryCoordinator: RecordingDeliveryCoordinator())
+        let activity = try model.createActivity(named: "Writing")
+        try model.addCompletedSession(for: activity.id, duration: .seconds(18_000), completedAt: clock.date)
+        let id = model.completedSessions[0].id
+        let finished = Date(timeIntervalSince1970: 90_000)
+
+        try model.updateCompletedSession(id, duration: .seconds(3_600), completedAt: finished)
+
+        XCTAssertEqual(model.completedSessions.map(\.id), [id])
+        XCTAssertEqual(model.completedSessions.map(\.duration), [.seconds(3_600)])
+        XCTAssertEqual(model.completedSessions.map(\.completedAt), [finished])
+        XCTAssertThrowsError(try model.updateCompletedSession(id, duration: .zero, completedAt: finished))
+        XCTAssertEqual(model.completedSessions.map(\.duration), [.seconds(3_600)])
+    }
+
     func testStartingSecondActivityWhileOneIsActiveIsRejected() throws {
         let repository = InMemorySessionRepository()
         let clock = TestClock(date: Date(timeIntervalSince1970: 1_000))
@@ -896,6 +951,11 @@ private final class InMemorySessionRepository: SessionRepository {
         jobs += DeliveryDestination.allCases.map {
             DestinationDelivery(sessionID: session.id, destination: $0, phase: .pending, errorCategory: nil, retryNotBefore: nil)
         }
+    }
+    func updateCompletedSession(_ id: UUID, duration: Duration, completedAt: Date) throws {
+        guard let index = savedCompletedSessions.firstIndex(where: { $0.id == id }) else { throw SessionRepositoryError.sessionNotFound }
+        let old = savedCompletedSessions[index]
+        savedCompletedSessions[index] = CompletedSession(id: id, activityID: old.activityID, titleSnapshot: old.titleSnapshot, mode: old.mode, duration: duration, completedAt: completedAt, deliveryState: old.deliveryState)
     }
     func deleteCompletedSession(_ id: UUID) throws {
         guard savedCompletedSessions.contains(where: { $0.id == id }) else { throw SessionRepositoryError.sessionNotFound }
