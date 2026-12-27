@@ -13,7 +13,7 @@ def edit(path, pairs):
 edit("App/ContentView.swift", [("@State private var openPanel: SidePanelKind?\n", "@State private var openPanel: SidePanelKind? = PerfScenario.panel\n", True)])
 for file in root.rglob("*.swift"):
     text = file.read_text()
-    changed = text.replace(r"@Environment(\.accessibilityReduceMotion) private var reduceMotion", "private let reduceMotion = false")
+    changed = text.replace(r"@Environment(\.accessibilityReduceMotion) private var reduceMotion", "private let reduceMotion = false").replace(r"@Environment(\.displayScale) private var displayScale", "private let displayScale = 2.0")
     if changed != text: print("motion on in", file.name); file.write_text(changed)
 edit("Debug/UITestAppModelFactory.swift", [
     ("SwiftDataStore(container: SwiftDataStore.makeInMemoryContainer())", "SwiftDataStore(container: SwiftDataStore.makeApplicationContainer())", True),
