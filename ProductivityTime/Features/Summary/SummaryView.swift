@@ -157,7 +157,7 @@ struct SummaryView: View {
                     HStack(alignment: .top, spacing: 24) {
                         chart(for: summary, growth: growth)
                             .frame(width: 320)
-                        VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 12) {
                             header(for: summary, chosenDay: chosenDay)
                             rows(for: totals, growth: growth, isStacked: true)
                             runningNote(for: summary, chosenDay: chosenDay)
@@ -283,7 +283,7 @@ struct SummaryView: View {
         .lineLimit(1)
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: isFirst ? 76 : (isStacked ? 54 : 44))
+        .frame(height: isFirst ? 76 : (isStacked ? 52 : 44))
         .foregroundStyle(Color(hex: palette.ink))
         .background {
             GeometryReader { proxy in
