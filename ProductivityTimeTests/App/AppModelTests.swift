@@ -206,6 +206,35 @@ final class AppModelTests: XCTestCase {
         }
     }
 
+    func testSessionKeepsItsBreaksAcrossRelaunchAndTakenOutSleep() throws {
+        let (model, clock, repository) = try makeStopwatchModel()
+        let start = Date(timeIntervalSince1970: 1_000)
+        try model.pause()
+        clock.advance(by: .seconds(400))
+        try model.resume()
+        clock.advance(by: .seconds(100))
+        model.macWillSleep()
+        clock.sleep(for: .seconds(900))
+        model.macDidWake()
+        try model.snapshotForGracefulQuit()
+        clock.advance(by: .seconds(1_000))
+
+        let relaunched = AppModel(repository: repository, clock: clock, refreshScheduler: TestRefreshScheduler(), deliveryCoordinator: RecordingDeliveryCoordinator())
+        try relaunched.loadPersistedState()
+        try relaunched.resumeRestoredSession()
+        try relaunched.decideSleep(takeOut: true)
+        clock.advance(by: .seconds(50))
+        try relaunched.reset()
+
+        let session = try XCTUnwrap(repository.savedCompletedSessions.first)
+        XCTAssertEqual(session.duration, .seconds(750))
+        XCTAssertEqual(session.workPeriods, [
+            DateInterval(start: start, duration: 600),
+            DateInterval(start: start.addingTimeInterval(1_000), duration: 100),
+            DateInterval(start: start.addingTimeInterval(3_000), duration: 50)
+        ])
+    }
+
     func testSleepCanBeTakenOutWhilePaused() throws {
         let (model, clock, _) = try makeStopwatchModel()
         model.macWillSleep()

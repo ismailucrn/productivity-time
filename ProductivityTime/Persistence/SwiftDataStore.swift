@@ -104,6 +104,7 @@ final class SwiftDataStore: SessionRepository {
 
     func updateCompletedSession(_ id: UUID, duration: Duration, completedAt: Date) throws {
         let record = try fetchSession(id)
+        record.workPeriodsData = StoredPeriods.data(from: record.session().workPeriods(changedTo: duration, completedAt: completedAt))
         record.durationSeconds = duration.timeInterval
         record.completedAt = completedAt
         try context.save()

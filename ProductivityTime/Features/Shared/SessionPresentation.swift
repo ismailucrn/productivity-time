@@ -55,6 +55,21 @@ enum SessionPresentation {
         mode == .timer ? "Timer" : "Stopwatch"
     }
 
+    static func timeText(_ date: Date) -> String {
+        date.formatted(.dateTime.hour().minute())
+    }
+
+    /// When a session took place, or when it was completed if its start is not known.
+    static func dateText(for session: CompletedSession) -> String {
+        if let start = session.workPeriods?.first?.start, let end = session.workPeriods?.last?.end {
+            let times = [timeText(start), timeText(end)]
+            if times[0] != times[1] {
+                return "\(start.formatted(.dateTime.day().month().year())), \(times.joined(separator: "–"))"
+            }
+        }
+        return session.completedAt.formatted(.dateTime.day().month().year().hour().minute())
+    }
+
     /// Deleting a session does not reach the copies outside the app, so the question names them.
     static func deletionMessage(for session: CompletedSession, deliveries: [DeliveryDestination: DestinationDelivery]) -> String {
         let question = "Delete \(session.titleSnapshot), \(compactDurationText(for: session.duration))? This cannot be undone."

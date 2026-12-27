@@ -205,6 +205,66 @@ final class SessionSummaryTests: XCTestCase {
         XCTAssertEqual(SummaryPresentation.totalText(for: .seconds(10_200)), "2 hr 50 min")
     }
 
+    func testTimelineRunsFromTheFirstStartToTheLastEnd() throws {
+        let sessions = [
+            try timed(reading, [("2026-12-27T15:00:00Z", 60)]),
+            try timed(writing, [("2026-12-27T11:00:00Z", 30), ("2026-12-27T12:00:00Z", 60)]),
+            session(writing, "Writing", minutes: 5, at: try date("2026-12-27T17:00:00Z"))
+        ]
+        let day = summary(.day, sessions: sessions, now: try date("2026-12-27T18:00:00Z"), calendar: try calendar())
+
+        let timeline = try XCTUnwrap(day.timeline)
+        XCTAssertEqual(timeline.span, DateInterval(start: try date("2026-12-27T11:00:00Z"), end: try date("2026-12-27T16:00:00Z")))
+        XCTAssertEqual(timeline.parts.map(\.activityID), [writing, writing, reading])
+        XCTAssertEqual(timeline.place(of: timeline.parts[1]).start, 0.2, accuracy: 0.0001)
+        XCTAssertEqual(timeline.place(of: timeline.parts[1]).length, 0.2, accuracy: 0.0001)
+        XCTAssertNil(day.workingHours)
+        XCTAssertNil(DayTimeline(sessions: [sessions[2]]))
+    }
+
+    func testUsualHoursNeedFiveDaysAndWorkOnHalfOfThem() throws {
+        let calendar = try calendar()
+        let days = try (21...25).map { day in
+            try timed(writing, [("2026-12-\(day)T10:30:00Z", 90)] + (day < 24 ? [("2026-12-\(day)T20:00:00Z", 45)] : [("2026-12-\(day)T15:00:00Z", 60)]))
+        }
+
+        let hours = try XCTUnwrap(WorkingHours(sessions: days, calendar: calendar))
+        XCTAssertEqual(hours.usualRanges, [10..<12, 20..<21])
+        XCTAssertEqual(hours.seconds[10], 9_000)
+        XCTAssertEqual(hours.seconds[15], 7_200)
+        XCTAssertEqual(hours.shownHours, 6..<24)
+        XCTAssertEqual(SummaryPresentation.title(of: hours, locale: Locale(identifier: "en_GB")), "Mostly 10:00–12:00 and 20:00–21:00")
+
+        let few = try XCTUnwrap(WorkingHours(sessions: Array(days.dropLast()), calendar: calendar))
+        XCTAssertTrue(few.usualRanges.isEmpty)
+        XCTAssertEqual(SummaryPresentation.title(of: few), "Hours of the day")
+        XCTAssertNil(WorkingHours(sessions: [session(writing, "Writing", minutes: 5, at: .now)], calendar: calendar))
+    }
+
+    func testUsualHoursCanRunOverMidnight() throws {
+        let nights = try (21...26).map { try timed(writing, [("2026-12-\($0)T23:00:00Z", 120)]) }
+
+        let hours = try XCTUnwrap(WorkingHours(sessions: nights, calendar: try calendar()))
+        XCTAssertEqual(hours.usualRanges, [23..<25])
+        XCTAssertTrue(hours.isUsual(0) && hours.isUsual(23) && !hours.isUsual(1))
+        XCTAssertEqual(hours.shownHours, 0..<24)
+        XCTAssertEqual(SummaryPresentation.title(of: hours, locale: Locale(identifier: "en_GB")), "Mostly 23:00–01:00")
+    }
+
+    func testHoursFollowTheClockOfTheMac() {
+        XCTAssertEqual(SummaryPresentation.hourText(24, locale: Locale(identifier: "en_GB")), "00:00")
+        XCTAssertEqual(SummaryPresentation.hourText(13, locale: Locale(identifier: "en_US")).filter { !$0.isWhitespace }, "1PM")
+    }
+
+    private func timed(_ activityID: UUID, _ periods: [(start: String, minutes: Int)]) throws -> CompletedSession {
+        let intervals = try periods.map { DateInterval(start: try date($0.start), duration: Double($0.minutes) * 60) }
+        return CompletedSession(
+            id: UUID(), activityID: activityID, titleSnapshot: "Session", mode: .stopwatch,
+            duration: .seconds(intervals.reduce(0) { $0 + $1.duration }),
+            completedAt: try XCTUnwrap(intervals.last).end, deliveryState: .pending, workPeriods: intervals
+        )
+    }
+
     /// The current period, unless another date is given.
     private func summary(
         _ period: SummaryPeriod, containing date: Date? = nil, sessions: [CompletedSession], now: Date, calendar: Calendar

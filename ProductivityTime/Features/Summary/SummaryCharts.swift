@@ -144,14 +144,17 @@ struct SummaryTrendView: View {
     let period: SummaryPeriod
     let trend: PeriodTrend
     let shownStart: Date
+    /// Shows the working hours instead. Nil when there are none.
+    let onShowHours: (() -> Void)?
     let onChoose: (Date) -> Void
 
     var body: some View {
         let longest = trend.items.map(\.duration).max() ?? .zero
         VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.panelSecondaryText)
+            ChartTitle(
+                text: title, isFinding: false,
+                switchTitle: "Hours", switchIdentifier: "summary.hours.show", onSwitch: onShowHours
+            )
             HStack(spacing: 14) {
                 // By position, so that the bars change their height when the periods move on.
                 ForEach(Array(trend.items.enumerated()), id: \.offset) { _, item in
@@ -163,14 +166,7 @@ struct SummaryTrendView: View {
         .accessibilityLabel(title)
     }
 
-    private var title: String {
-        let unit = switch period {
-        case .day: "days"
-        case .week: "weeks"
-        case .month: "months"
-        }
-        return "\(trend.endsNow ? "Last " : "")\(trend.items.count) \(unit)"
-    }
+    private var title: String { SummaryPresentation.title(of: trend, period: period) }
 
     private func bar(for item: PeriodTrend.Item, longest: Duration) -> some View {
         let isShown = item.start == shownStart
@@ -217,6 +213,125 @@ struct SummaryTrendView: View {
         case .week: item.start.formatted(.dateTime.month(.abbreviated).day())
         case .month: item.start.formatted(.dateTime.month(.abbreviated))
         }
+    }
+}
+
+/// The line above a small chart, with a quiet button that shows another chart in its place.
+private struct ChartTitle: View {
+    let text: String
+    let isFinding: Bool
+    let switchTitle: String
+    let switchIdentifier: String
+    let onSwitch: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(text)
+                .foregroundStyle(isFinding ? .white : Color.panelSecondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .accessibilityIdentifier("summary.chart.title")
+            Spacer(minLength: 0)
+            if let onSwitch {
+                Button(action: onSwitch) {
+                    Text(switchTitle)
+                        .foregroundStyle(Color.panelSecondaryText)
+                        .fixedSize()
+                        .padding(8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(-8)
+                .accessibilityLabel("Show \(switchTitle)")
+                .accessibilityIdentifier(switchIdentifier)
+            }
+        }
+        .font(.system(size: 14, weight: .semibold))
+        // A text that changes its width while animated is cut off.
+        .transaction { $0.animation = nil }
+    }
+}
+
+/// The work of a week or a month over the hours of the day. The usual hours are white and named in the title.
+struct WorkingHoursView: View {
+    let hours: WorkingHours
+    let barHeight: CGFloat
+    /// The chart that can be shown instead. Without it there is no button.
+    var trendTitle = ""
+    var onShowTrend: (() -> Void)?
+
+    var body: some View {
+        let title = SummaryPresentation.title(of: hours)
+        let shown = hours.shownHours
+        let longest = hours.seconds.max() ?? 0
+        VStack(alignment: .leading, spacing: 10) {
+            ChartTitle(
+                text: title, isFinding: !hours.usualRanges.isEmpty,
+                switchTitle: trendTitle, switchIdentifier: "summary.trend.show", onSwitch: onShowTrend
+            )
+            VStack(spacing: 6) {
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(shown, id: \.self) { hour in
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(hours.isUsual(hour) ? .white : Color(hex: 0x666676))
+                            .frame(height: max(3, barHeight * (longest > 0 ? hours.seconds[hour] / longest : 0)))
+                            .frame(maxWidth: .infinity)
+                            .help("\(SummaryPresentation.hourText(hour)): \(SummaryPresentation.totalText(for: .seconds(hours.seconds[hour])))")
+                    }
+                }
+                .frame(height: barHeight, alignment: .bottom)
+                HStack(spacing: 0) {
+                    let marks = Array(stride(from: shown.lowerBound, through: 24, by: 6))
+                    ForEach(marks, id: \.self) { hour in
+                        if hour != marks.first { Spacer(minLength: 0) }
+                        Text(SummaryPresentation.hourText(hour))
+                    }
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.panelSecondaryText)
+                .lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Hours of the day")
+        .accessibilityIdentifier("summary.hours")
+    }
+}
+
+/// The sessions of a day on one thin line, in the colors of their activities. The breaks stay empty.
+struct DayTimelineView: View {
+    @EnvironmentObject private var model: AppModel
+    let timeline: DayTimeline
+    let growth: Double
+
+    var body: some View {
+        let start = SessionPresentation.timeText(timeline.span.start)
+        let end = SessionPresentation.timeText(timeline.span.end)
+        VStack(spacing: 6) {
+            GeometryReader { proxy in
+                ForEach(Array(timeline.parts.enumerated()), id: \.offset) { _, part in
+                    let place = timeline.place(of: part)
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(Color(hex: ActivityPalette.palette(for: model.activities.first { $0.id == part.activityID }).fill))
+                        .frame(width: max(3, proxy.size.width * place.length))
+                        .offset(x: min(proxy.size.width * place.start, proxy.size.width - 3))
+                }
+            }
+            .frame(height: 10)
+            .opacity(growth)
+            .background(Color.panelTrack)
+            .clipShape(Capsule())
+            HStack {
+                Text(start)
+                Spacer(minLength: 0)
+                Text(end)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Color.panelSecondaryText)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Worked between \(start) and \(end)")
+        .accessibilityIdentifier("summary.timeline")
     }
 }
 

@@ -11,6 +11,8 @@ final class SessionRecord {
     var completedAt: Date
     var deliveryStateRawValue: String
     var deliveryErrorCategory: String?
+    /// Optional, because stores created before it have none.
+    var workPeriodsData: Data?
 
     init(session: CompletedSession) {
         id = session.id
@@ -21,6 +23,7 @@ final class SessionRecord {
         completedAt = session.completedAt
         deliveryStateRawValue = "pending"
         deliveryErrorCategory = nil
+        workPeriodsData = StoredPeriods.data(from: session.workPeriods)
     }
 
     func session(deliveryState: DeliveryState? = nil) -> CompletedSession {
@@ -31,7 +34,8 @@ final class SessionRecord {
             mode: SessionMode(rawValue: modeRawValue) ?? .stopwatch,
             duration: .seconds(durationSeconds),
             completedAt: completedAt,
-            deliveryState: deliveryState ?? self.deliveryState
+            deliveryState: deliveryState ?? self.deliveryState,
+            workPeriods: StoredPeriods.periods(from: workPeriodsData)
         )
     }
 
@@ -59,5 +63,16 @@ final class SessionRecord {
             deliveryStateRawValue = "failed"
             deliveryErrorCategory = errorCategory
         }
+    }
+}
+
+/// Periods as they are kept in a record.
+enum StoredPeriods {
+    static func data(from periods: [DateInterval]?) -> Data? {
+        periods.flatMap { try? JSONEncoder().encode($0) }
+    }
+
+    static func periods(from data: Data?) -> [DateInterval]? {
+        data.flatMap { try? JSONDecoder().decode([DateInterval].self, from: $0) }
     }
 }

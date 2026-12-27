@@ -78,7 +78,7 @@ enum UITestAppModelFactory {
         while day <= today {
             let isToday = day == today
             let minutes = isToday ? [50, 95, 25, 0] : earlierMinutes[index % earlierMinutes.count]
-            for (activity, minutes) in zip(activities, minutes) where minutes > 0 {
+            for (place, (activity, minutes)) in zip(activities, minutes).enumerated() where minutes > 0 {
                 try store.saveCompleted(CompletedSession(
                     id: UUID(),
                     activityID: activity.id,
@@ -86,12 +86,21 @@ enum UITestAppModelFactory {
                     mode: .stopwatch,
                     duration: .seconds(minutes * 60),
                     completedAt: isToday ? now : day.addingTimeInterval(43_200),
-                    deliveryState: .pending
+                    deliveryState: .pending,
+                    workPeriods: workPeriods(of: place, minutes: Double(minutes), on: day)
                 ))
             }
             index += 1
             day = SummaryPeriod.day.start(1, from: day, calendar: calendar)
         }
+    }
+
+    /// Writing in the morning, Deep Work around noon with a break, Reading in the evening and Design in the afternoon.
+    private static func workPeriods(of place: Int, minutes: Double, on day: Date) -> [DateInterval] {
+        let start = day.addingTimeInterval([9, 10.5, 20, 14.5][place] * 3_600)
+        guard place == 1 else { return [DateInterval(start: start, duration: minutes * 60)] }
+        let half = minutes * 30
+        return [DateInterval(start: start, duration: half), DateInterval(start: start.addingTimeInterval(half + 900), duration: half)]
     }
 }
 

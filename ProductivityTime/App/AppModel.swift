@@ -362,7 +362,9 @@ final class AppModel: ObservableObject {
         sleepStart = nil
         guard let runtime, runtime.id == start.sessionID, hasSlept(since: start) else { return }
         // Measured on the stopwatch itself, so that time it was paused is never taken out.
-        self.runtime?.undecidedSleep += max(.zero, runtime.engine.displayDuration - start.stopwatch)
+        let slept = max(.zero, runtime.engine.displayDuration - start.stopwatch)
+        self.runtime?.undecidedSleep += slept
+        self.runtime?.undecidedSleepPeriods.append(DateInterval(slept, before: clock.date))
         publishRuntime()
         saveCheckpoint()
     }
@@ -373,8 +375,9 @@ final class AppModel: ObservableObject {
     func decideSleep(takeOut: Bool) throws {
         guard let runtime else { throw AppModelError.noActiveSession }
         clearError()
-        if takeOut { runtime.engine.takeOut(runtime.undecidedSleep) }
+        if takeOut { runtime.engine.takeOut(runtime.undecidedSleep, during: runtime.undecidedSleepPeriods) }
         self.runtime?.undecidedSleep = .zero
+        self.runtime?.undecidedSleepPeriods = []
         publishRuntime()
         // The clock now changes at another moment within each second.
         rescheduleTasks()
@@ -418,8 +421,8 @@ final class AppModel: ObservableObject {
         case .stopwatch: .stopwatch
         case .timer: .timer(configured: snapshot.configuredDuration ?? snapshot.duration)
         }
-        let engine = TimerEngine(mode: mode, clock: clock, restoredDuration: snapshot.duration, state: .paused)
-        runtime = ActiveRuntime(id: snapshot.id, activityID: snapshot.activityID, title: snapshot.titleSnapshot, engine: engine, undecidedSleep: snapshot.undecidedSleep)
+        let engine = TimerEngine(mode: mode, clock: clock, restoredDuration: snapshot.duration, workPeriods: snapshot.workPeriods, state: .paused)
+        runtime = ActiveRuntime(id: snapshot.id, activityID: snapshot.activityID, title: snapshot.titleSnapshot, engine: engine, undecidedSleep: snapshot.undecidedSleep, undecidedSleepPeriods: snapshot.undecidedSleepPeriods)
         restorableSession = nil
         // This also replaces the stored session with the resumed one.
         try apply(engine.resume())
@@ -439,7 +442,7 @@ final class AppModel: ObservableObject {
     func addCompletedSession(for activityID: UUID, duration: Duration, completedAt: Date) throws {
         guard let activity = activities.first(where: { $0.id == activityID }) else { throw AppModelError.activityNotFound }
         try validate(duration: duration, completedAt: completedAt)
-        try repository.saveCompleted(CompletedSession(id: UUID(), activityID: activity.id, titleSnapshot: activity.name.value, mode: .stopwatch, duration: duration, completedAt: completedAt, deliveryState: .pending))
+        try repository.saveCompleted(CompletedSession(id: UUID(), activityID: activity.id, titleSnapshot: activity.name.value, mode: .stopwatch, duration: duration, completedAt: completedAt, deliveryState: .pending, workPeriods: [DateInterval(duration, before: completedAt)]))
         try refreshHistory()
         clearError()
         deliverAllPendingInBackground()
@@ -655,7 +658,7 @@ final class AppModel: ObservableObject {
 
     private func persist(completion: TimerCompletion) throws {
         guard let runtime else { return }
-        let session = CompletedSession(id: UUID(), activityID: runtime.activityID, titleSnapshot: runtime.title, mode: runtime.engine.mode == .stopwatch ? .stopwatch : .timer, duration: completion.duration, completedAt: completion.completedAt, deliveryState: .pending)
+        let session = CompletedSession(id: UUID(), activityID: runtime.activityID, titleSnapshot: runtime.title, mode: runtime.engine.mode == .stopwatch ? .stopwatch : .timer, duration: completion.duration, completedAt: completion.completedAt, deliveryState: .pending, workPeriods: runtime.engine.workPeriods)
         try repository.saveCompleted(session)
         // Right after the save, so that a recorded session is never offered for resuming.
         saveCheckpoint()
@@ -679,7 +682,7 @@ final class AppModel: ObservableObject {
         case .stopwatch: nil
         case let .timer(configured): configured
         }
-        return ActiveSessionSnapshot(id: runtime.id, activityID: runtime.activityID, titleSnapshot: runtime.title, mode: runtime.engine.mode == .stopwatch ? .stopwatch : .timer, configuredDuration: configuredDuration, duration: runtime.engine.displayDuration, state: .paused, undecidedSleep: runtime.undecidedSleep)
+        return ActiveSessionSnapshot(id: runtime.id, activityID: runtime.activityID, titleSnapshot: runtime.title, mode: runtime.engine.mode == .stopwatch ? .stopwatch : .timer, configuredDuration: configuredDuration, duration: runtime.engine.displayDuration, state: .paused, undecidedSleep: runtime.undecidedSleep, undecidedSleepPeriods: runtime.undecidedSleepPeriods, workPeriods: runtime.engine.workPeriods)
     }
 
     private func publishRuntime() {
@@ -899,6 +902,7 @@ private struct ActiveRuntime {
     let title: String
     let engine: TimerEngine
     var undecidedSleep: Duration = .zero
+    var undecidedSleepPeriods: [DateInterval] = []
 }
 
 private struct SleepStart {
