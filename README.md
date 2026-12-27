@@ -39,13 +39,13 @@ The project uses Swift 6, SwiftUI, SwiftData, and system frameworks. It has no t
 
 Open `ProductivityTime.xcodeproj` in Xcode, select the `ProductivityTime` scheme, and run it on this Mac.
 
-To create a macOS app and an installable disk image with the selected soft sage clock icon, run:
+To create a macOS app and an installable disk image, run:
 
 ```sh
 ./scripts/package-macos.sh
 ```
 
-The checked-in `ProductivityTime/Resources/ProductivityTime-Icon-Source.png` is the source artwork. Packaging clips only to the rounded-square app icon frame, generates all ICNS sizes and a preview from that PNG, and verifies that the ICNS bytes match in the app and disk image. The script builds a universal Release app and writes `dist/ProductivityTime.app` and `dist/ProductivityTime.dmg`. Open the DMG and drag **ProductivityTime.app** onto the **Applications** shortcut. The app is ad hoc signed for local use and is not notarized; distributing it to other Macs requires signing with a Developer ID and notarizing it.
+`scripts/GenerateAppIcon.swift` draws the app icon, the stopwatch rings. Packaging runs it to generate all ICNS sizes and a preview, and verifies that the ICNS bytes match in the app and disk image. The script builds a universal Release app and writes `dist/ProductivityTime.app` and `dist/ProductivityTime.dmg`. Open the DMG and drag **ProductivityTime.app** onto the **Applications** shortcut. The app is ad hoc signed for local use and is not notarized; distributing it to other Macs requires signing with a Developer ID and notarizing it.
 
 To build from Terminal, keep build products inside the repository:
 

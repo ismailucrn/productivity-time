@@ -18,14 +18,9 @@ FINAL_DMG="$DIST_DIR/ProductivityTime.dmg"
 OWNERSHIP_MARKER="$DIST_DIR/.ProductivityTime-package-owned"
 PUBLISH_APP="$DIST_DIR/.ProductivityTime.app.$$.tmp"
 PUBLISH_DMG="$DIST_DIR/.ProductivityTime.dmg.$$.tmp"
-SOURCE_ICON="$ROOT/ProductivityTime/Resources/ProductivityTime-Icon-Source.png"
 RESOURCE_ICON="$ROOT/ProductivityTime/Resources/ProductivityTime.icns"
 
 mkdir -p "$WORK_DIR" "$DIST_DIR"
-if [[ ! -s "$SOURCE_ICON" ]]; then
-    echo "The selected app icon source is missing: $SOURCE_ICON" >&2
-    exit 1
-fi
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
     echo "Another packaging run is already using $WORK_DIR; refusing to run concurrently." >&2
     exit 2
@@ -142,4 +137,4 @@ echo "Created $FINAL_APP"
 echo "Created $FINAL_DMG"
 echo "Architectures: $ARCHITECTURES"
 echo "Signature: ad hoc, verified"
-shasum -a 256 "$SOURCE_ICON" "$RESOURCE_ICON" "$FINAL_APP/Contents/Resources/ProductivityTime.icns"
+shasum -a 256 "$RESOURCE_ICON" "$FINAL_APP/Contents/Resources/ProductivityTime.icns"

@@ -1,80 +1,147 @@
 import AppKit
 import Foundation
 
-private let canvasSize = 1024
-private let sourceFilename = "ProductivityTime-Icon-Source.png"
-// The source-art bounds are measured from its top-left origin and converted
-// to AppKit's bottom-left coordinate system, then inset to clip alpha fringe.
-private let sourceTile = CGRect(x: 112, y: 128, width: 1032, height: 1012)
-private let sourceTileRadius: CGFloat = 222
+// Draws the app icon: the stopwatch rings in the colors of the first activity (see
+// StopwatchRings.swift and ActivityPalette). The second ring is complete, the third is still
+// being drawn. All measures are for a 1024 point canvas with the origin at the top left.
 
-private func loadSourceIcon() throws -> (NSImage, Data, Int) {
-    let scriptURL = URL(fileURLWithPath: #filePath)
-    let resourcesURL = scriptURL
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .appendingPathComponent("ProductivityTime/Resources", isDirectory: true)
-    let sourceURL = resourcesURL.appendingPathComponent(sourceFilename)
-    let sourceData = try Data(contentsOf: sourceURL)
-    guard let bitmap = NSBitmapImageRep(data: sourceData),
-          bitmap.pixelsWide == bitmap.pixelsHigh,
-          let image = NSImage(data: sourceData) else {
-        throw NSError(
-            domain: "ProductivityTimeIcon",
-            code: 2,
-            userInfo: [NSLocalizedDescriptionKey: "Expected a square PNG at \(sourceURL.path)."]
-        )
-    }
-    return (image, sourceData, bitmap.pixelsWide)
+private let canvasSize = 1_024
+private let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
+private let tileRadius = 185.0
+private let center = CGPoint(x: 600, y: 445)
+private let currentRingPart = 0.64
+
+private let groundColor = color(0xDDE7FF)
+private let strongColor = color(0x8FB0FF)
+private let softColor = color(0xB6CCFF)
+private let dotColor = color(0x0B1B4D)
+
+private func color(_ hex: Int) -> CGColor {
+    CGColor(
+        srgbRed: Double((hex >> 16) & 0xFF) / 255,
+        green: Double((hex >> 8) & 0xFF) / 255,
+        blue: Double(hex & 0xFF) / 255,
+        alpha: 1
+    )
 }
 
-private func pngData(from image: NSImage, size: Int, sourcePixelSize: Int) throws -> Data {
-    let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: size * 4, bitsPerPixel: 32)!
-    NSGraphicsContext.saveGraphicsState()
-    let context = NSGraphicsContext(bitmapImageRep: bitmap)!
-    NSGraphicsContext.current = context
-    context.imageInterpolation = .high
-    let scale = CGFloat(size) / CGFloat(sourcePixelSize)
-    let tileRect = CGRect(
-        x: sourceTile.minX * scale,
-        y: sourceTile.minY * scale,
-        width: sourceTile.width * scale,
-        height: sourceTile.height * scale
+/// The rounded square of macOS icons, whose corners bend more smoothly than a circle.
+private func tilePath() -> CGPath {
+    // Distances from the corner along its two sides, in corner radii.
+    let corner: [(Double, Double)] = [
+        (1.52866, 0), (1.08849, 0), (0.86841, 0), (0.63149, 0.07491), (0.37282, 0.16906),
+        (0.16906, 0.37282), (0.07491, 0.63149), (0, 0.86841), (0, 1.08849), (0, 1.52866),
+    ]
+    let path = CGMutablePath()
+    for quarter in 0..<4 {
+        let points = corner.map { along, across in
+            let a = along * tileRadius
+            let b = across * tileRadius
+            return switch quarter {
+            case 0: CGPoint(x: tile.maxX - a, y: tile.minY + b)
+            case 1: CGPoint(x: tile.maxX - b, y: tile.maxY - a)
+            case 2: CGPoint(x: tile.minX + a, y: tile.maxY - b)
+            default: CGPoint(x: tile.minX + b, y: tile.minY + a)
+            }
+        }
+        if quarter == 0 { path.move(to: points[0]) } else { path.addLine(to: points[0]) }
+        for start in stride(from: 1, to: 10, by: 3) {
+            path.addCurve(to: points[start + 2], control1: points[start], control2: points[start + 1])
+        }
+    }
+    path.closeSubpath()
+    return path
+}
+
+private func drawIcon(in context: CGContext, size: Int) {
+    // The smallest sizes have a larger dot and wider rings, so that they stay legible.
+    let isSmall = size <= 32
+    let ringWidth = isSmall ? 160.0 : 148.0
+    let dotRadius = isSmall ? 92.0 : 74.0
+
+    func drawRing(_ index: Int, part: Double, color: CGColor) {
+        let path = CGMutablePath()
+        // The canvas is flipped, so a growing angle goes clockwise.
+        path.addRelativeArc(
+            center: center,
+            radius: dotRadius + (Double(index) + 0.5) * ringWidth,
+            startAngle: -.pi / 2,
+            delta: part * 2 * .pi
+        )
+        context.addPath(path)
+        context.setLineWidth(ringWidth)
+        context.setStrokeColor(color)
+        context.strokePath()
+    }
+
+    let scale = Double(size) / Double(canvasSize)
+    context.translateBy(x: 0, y: Double(size))
+    context.scaleBy(x: scale, y: -scale)
+
+    // Shadows ignore the scale of the context.
+    context.saveGState()
+    context.setShadow(
+        offset: CGSize(width: 0, height: -10 * scale),
+        blur: 20 * scale,
+        color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.28)
     )
-    NSBezierPath(
-        roundedRect: tileRect,
-        xRadius: sourceTileRadius * scale,
-        yRadius: sourceTileRadius * scale
-    ).addClip()
-    image.draw(in: CGRect(x: 0, y: 0, width: size, height: size), from: .zero, operation: .copy, fraction: 1)
-    context.flushGraphics()
-    NSGraphicsContext.restoreGraphicsState()
-    guard let data = bitmap.representation(using: .png, properties: [:]) else {
+    context.addPath(tilePath())
+    context.setFillColor(groundColor)
+    context.fillPath()
+    context.restoreGState()
+
+    context.addPath(tilePath())
+    context.clip()
+    // From the outside in, so that each ring covers the inner edge of the next one.
+    drawRing(2, part: currentRingPart, color: strongColor)
+    drawRing(1, part: 1, color: softColor)
+    drawRing(0, part: 1, color: strongColor)
+    context.setFillColor(dotColor)
+    context.fillEllipse(in: CGRect(x: center.x, y: center.y, width: 0, height: 0).insetBy(dx: -dotRadius, dy: -dotRadius))
+}
+
+private func pngData(size: Int) throws -> Data {
+    guard let context = CGContext(
+        data: nil,
+        width: size,
+        height: size,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else {
+        throw NSError(domain: "ProductivityTimeIcon", code: 2, userInfo: [NSLocalizedDescriptionKey: "Could not create a \(size) pixel canvas."])
+    }
+    drawIcon(in: context, size: size)
+    guard let image = context.makeImage(),
+          let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
         throw NSError(domain: "ProductivityTimeIcon", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not encode PNG icon."])
     }
     return data
 }
 
 private func appendBigEndian(_ value: UInt32, to data: inout Data) {
-    data.append(UInt8((value >> 24) & 0xff))
-    data.append(UInt8((value >> 16) & 0xff))
-    data.append(UInt8((value >> 8) & 0xff))
-    data.append(UInt8(value & 0xff))
+    withUnsafeBytes(of: value.bigEndian) { data.append(contentsOf: $0) }
 }
 
-private func writeICNS(to url: URL, iconsetURL: URL) throws {
-    let images: [(String, String)] = [
-        ("icp4", "icon_16x16.png"),
-        ("icp5", "icon_32x32.png"),
-        ("icp6", "icon_32x32@2x.png"),
-        ("ic07", "icon_128x128.png"),
-        ("ic08", "icon_256x256.png"),
-        ("ic09", "icon_512x512.png"),
-        ("ic10", "icon_512x512@2x.png"),
+private func writeICNS(to url: URL) throws {
+    let images: [(type: String, size: Int)] = [
+        ("icp4", 16),
+        ("icp5", 32),
+        ("icp6", 64),
+        ("ic07", 128),
+        ("ic08", 256),
+        ("ic09", 512),
+        ("ic10", 1_024),
+        // The same sizes for Retina displays: 16, 32, 128 and 256 points.
+        ("ic11", 32),
+        ("ic12", 64),
+        ("ic13", 256),
+        ("ic14", 512),
     ]
     var payload = Data()
-    for (type, filename) in images {
-        let imageData = try Data(contentsOf: iconsetURL.appendingPathComponent(filename))
+    for (type, size) in images {
+        let imageData = try pngData(size: size)
         payload.append(contentsOf: type.utf8)
         appendBigEndian(UInt32(imageData.count + 8), to: &payload)
         payload.append(imageData)
@@ -88,26 +155,8 @@ private func writeICNS(to url: URL, iconsetURL: URL) throws {
 
 let outputDirectory = CommandLine.arguments.dropFirst().first.map(URL.init(fileURLWithPath:))
     ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../ProductivityTime/Resources", isDirectory: true).standardizedFileURL
-let iconsetURL = outputDirectory.appendingPathComponent("ProductivityTime.iconset", isDirectory: true)
-try FileManager.default.createDirectory(at: iconsetURL, withIntermediateDirectories: true)
-
-let (icon, _, sourcePixelSize) = try loadSourceIcon()
-let representations: [(Int, String)] = [
-    (16, "icon_16x16.png"),
-    (32, "icon_16x16@2x.png"),
-    (32, "icon_32x32.png"),
-    (64, "icon_32x32@2x.png"),
-    (128, "icon_128x128.png"),
-    (256, "icon_128x128@2x.png"),
-    (256, "icon_256x256.png"),
-    (512, "icon_256x256@2x.png"),
-    (512, "icon_512x512.png"),
-    (1024, "icon_512x512@2x.png"),
-]
-for (size, filename) in representations {
-    try pngData(from: icon, size: size, sourcePixelSize: sourcePixelSize).write(to: iconsetURL.appendingPathComponent(filename), options: .atomic)
-}
-try pngData(from: icon, size: canvasSize, sourcePixelSize: sourcePixelSize)
+try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+try pngData(size: canvasSize)
     .write(to: outputDirectory.appendingPathComponent("ProductivityTime-Icon-Preview.png"), options: .atomic)
-try writeICNS(to: outputDirectory.appendingPathComponent("ProductivityTime.icns"), iconsetURL: iconsetURL)
-print("Generated iconset from \(sourceFilename) at \(outputDirectory.path)")
+try writeICNS(to: outputDirectory.appendingPathComponent("ProductivityTime.icns"))
+print("Generated the app icon at \(outputDirectory.path)")
