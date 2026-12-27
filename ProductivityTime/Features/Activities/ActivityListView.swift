@@ -24,53 +24,10 @@ struct ActivityDockView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    HStack(spacing: Self.spacing) {
-                        ForEach(model.activities) { activity in
-                            HStack(spacing: 2) {
-                                item(for: activity)
-                                    .highPriorityGesture(dragGesture(for: activity, scroll: proxy))
-                                if activity.id == model.displayedActivity?.id { actionsMenu(for: activity) }
-                            }
-                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[activity.id] = $0 }
-                            // Covers the activities that it passes over.
-                            .background(drag?.id == activity.id ? Color.panel : .clear, in: Capsule())
-                            .offset(x: drag?.offset(of: activity.id) ?? 0)
-                            .animation(drag?.id == activity.id ? nil : Motion.selection, value: drag?.destinationID)
-                            .zIndex(drag?.id == activity.id ? 1 : 0)
-                            .id(activity.id)
-                        }
-                    }
-                    .background(alignment: .leading) {
-                        if let activity = model.displayedActivity {
-                            SlidingBackground(
-                                id: activity.id,
-                                namespace: choice,
-                                color: Color(hex: ActivityPalette.palette(for: activity).fill)
-                            )
-                        }
-                    }
-                    .coordinateSpace(.named(Self.dragSpace))
-                }
-                .scrollIndicators(.never)
-                .clipShape(Capsule())
-                .onChange(of: model.displayedActivity?.id) { _, id in
-                    if let id { withAnimation(Motion.selection) { proxy.scrollTo(id) } }
-                }
-                .onChange(of: isDragging) { _, isDragging in
-                    if !isDragging, drag != nil { withAnimation(Motion.selection) { drag = nil } }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            activityRow
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 6) {
-                if isNaming {
-                    nameField.transition(SoftTransition(enteringFrom: 10, leavingTo: 10))
-                }
-                addButton
-            }
-            .background(FocusRest(onDismiss: isNaming ? stopNaming : nil))
+            namingArea
         }
         .padding(8)
         .foregroundStyle(.white)
@@ -96,6 +53,63 @@ struct ActivityDockView: View {
         } message: {
             Text("Delete \(activityPendingDeletion?.name.value ?? "this activity")? This cannot be undone.")
         }
+    }
+
+    private var activityRow: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: Self.spacing) {
+                    ForEach(model.activities) { activity in
+                        place(of: activity, scroll: proxy)
+                    }
+                }
+                .background(alignment: .leading) {
+                    if let activity = model.displayedActivity {
+                        SlidingBackground(
+                            id: activity.id,
+                            namespace: choice,
+                            color: Color(hex: ActivityPalette.palette(for: activity).fill)
+                        )
+                    }
+                }
+                .coordinateSpace(.named(Self.dragSpace))
+            }
+            .scrollIndicators(.never)
+            .clipShape(Capsule())
+            .onChange(of: model.displayedActivity?.id) { _, id in
+                if let id { withAnimation(Motion.selection) { proxy.scrollTo(id) } }
+            }
+            .onChange(of: isDragging) { _, isDragging in
+                if !isDragging, drag != nil { withAnimation(Motion.selection) { drag = nil } }
+            }
+        }
+    }
+
+    private func place(of activity: Activity, scroll: ScrollViewProxy) -> some View {
+        let isDragged = drag?.id == activity.id
+        return HStack(spacing: 2) {
+            item(for: activity)
+                .highPriorityGesture(dragGesture(for: activity, scroll: scroll))
+            if activity.id == model.displayedActivity?.id { actionsMenu(for: activity) }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[activity.id] = $0 }
+        // Covers the activities that it passes over.
+        .background(isDragged ? Color.panel : .clear, in: Capsule())
+        .offset(x: drag?.offset(of: activity.id) ?? 0)
+        .animation(isDragged ? nil : Motion.selection, value: drag?.destinationID)
+        .zIndex(isDragged ? 1 : 0)
+        .id(activity.id)
+    }
+
+    private var namingArea: some View {
+        let onDismiss: (() -> Void)? = isNaming ? { stopNaming() } : nil
+        return HStack(spacing: 6) {
+            if isNaming {
+                nameField.transition(SoftTransition(enteringFrom: 10, leavingTo: 10))
+            }
+            addButton
+        }
+        .background(FocusRest(onDismiss: onDismiss))
     }
 
     private var nameField: some View {
