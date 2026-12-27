@@ -9,7 +9,9 @@ system_profiler SPDisplaysDataType | grep -i -E "resolution|refresh|chipset|UI L
 measure() {
   local name="$1"; shift
   rm -f ~/Library/Application\ Support/default.store*
-  "$APP" --ui-test-fixture -ApplePersistenceIgnoreState YES "$@" >/tmp/app.log 2>&1 &
+  # In pairs, because AppKit takes a lone argument for a file to open, and then shows no window.
+  local args=(); for a in "$@"; do args+=("-perf${#args[@]}" "$a"); done
+  "$APP" -fixture --ui-test-fixture -ApplePersistenceIgnoreState YES "${args[@]}" >/tmp/app.log 2>&1 &
   local pid=$!
   sleep 10
   echo "== $name"
@@ -20,13 +22,20 @@ measure() {
   kill $pid; wait $pid 2>/dev/null
   return 0
 }
+case "$2" in
+1)
 measure idle
 measure stopwatch-10min paused-stopwatch=600
 measure stopwatch-55min paused-stopwatch=3200
 measure stopwatch-3h paused-stopwatch=10900
 measure stopwatch-8h paused-stopwatch=29000
+;;
+2)
+measure stopwatch-3h paused-stopwatch=10900
 measure timer-25min perf-timer=1500
 measure stopwatch-3h-covered paused-stopwatch=10900 perf-covered
 measure stopwatch-3h-closed paused-stopwatch=10900 perf-closed
 measure stopwatch-3h-summary paused-stopwatch=10900 perf-summary perf-sessions=1000
 measure stopwatch-3h-history paused-stopwatch=10900 perf-history perf-sessions=1000
+;;
+esac

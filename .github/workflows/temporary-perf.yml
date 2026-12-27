@@ -11,7 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: ["${{ github.sha }}"]
+        ref: [ae15dfc832b8c85988e4dcf6f583b59d937642e3, "${{ github.sha }}"]
+        half: [1, 2]
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -22,16 +23,7 @@ jobs:
         run: |
           xcodebuild -project ProductivityTime.xcodeproj -scheme ProductivityTime -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath build ONLY_ACTIVE_ARCH=YES SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG build > build.log 2>&1 || { grep -E "error|BUILD" build.log; exit 1; }
           grep -o -E -- " -O(none|size)? " build.log | sort | uniq -c
-      - run: .perf/run.sh app/build/Build/Products/Release/ProductivityTime.app
+      - run: .perf/run.sh app/build/Build/Products/Release/ProductivityTime.app ${{ matrix.half }}
         env:
           SHOTS: stopwatch-3h-closed stopwatch-3h-history stopwatch-3h timer-25min stopwatch-3h-summary stopwatch-3h-covered
           STACKS: stopwatch-3h timer-25min stopwatch-3h-closed stopwatch-3h-summary
-  unit:
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - run: |
-          xcodebuild -project ProductivityTime.xcodeproj -scheme ProductivityTime -destination platform=macOS,arch=arm64 -derivedDataPath build test -only-testing:ProductivityTimeTests > test.log 2>&1; code=$?
-          grep -E "error:|warning: .*(actor|Sendable|unused)|Executed|TEST " test.log | sort | uniq | head -60; exit $code
