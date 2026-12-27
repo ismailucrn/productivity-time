@@ -305,8 +305,7 @@ struct DayTimelineView: View {
     let growth: Double
 
     var body: some View {
-        let start = SessionPresentation.timeText(timeline.span.start)
-        let end = SessionPresentation.timeText(timeline.span.end)
+        let (start, end) = SessionPresentation.timeTexts(for: timeline.span)
         VStack(spacing: 6) {
             GeometryReader { proxy in
                 ForEach(Array(timeline.parts.enumerated()), id: \.offset) { _, part in

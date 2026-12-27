@@ -392,6 +392,7 @@ final class AppModelTests: XCTestCase {
         try relaunched.loadPersistedState()
         XCTAssertEqual(relaunched.restorableSession?.duration, .seconds(15))
         XCTAssertEqual(relaunched.restorableSession?.state, .paused)
+        XCTAssertEqual(relaunched.restorableSession?.workPeriods, [DateInterval(start: Date(timeIntervalSince1970: 1_000), duration: 15)])
 
         try model.pause()
         XCTAssertFalse(scheduler.hasActiveCheckpoints)
