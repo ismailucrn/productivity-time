@@ -124,6 +124,12 @@ final class MenuBarTimerController: NSObject, NSMenuDelegate {
             case .pause: try model.pause()
             case .resume: try model.resume()
             case .completeSession: try model.reset()
+            case .completeWithoutSleep:
+                try model.decideSleep(takeOut: true)
+                try model.reset()
+            case .completeWithSleep:
+                try model.decideSleep(takeOut: false)
+                try model.reset()
             case .discard, .cancelTimer: try model.cancel()
             }
         } catch {

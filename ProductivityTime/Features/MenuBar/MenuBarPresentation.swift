@@ -4,6 +4,9 @@ enum MenuBarAction: Equatable {
     case pause
     case resume
     case completeSession
+    /// These two replace `completeSession` while the time the Mac slept is undecided.
+    case completeWithoutSleep(Duration)
+    case completeWithSleep(Duration)
     case discard
     case cancelTimer
 
@@ -12,6 +15,8 @@ enum MenuBarAction: Equatable {
         case .pause: "Pause"
         case .resume: "Resume"
         case .completeSession: "Complete Session"
+        case let .completeWithoutSleep(sleep): "Complete Without \(SessionPresentation.compactDurationText(for: sleep)) of Sleep"
+        case let .completeWithSleep(sleep): "Complete With \(SessionPresentation.compactDurationText(for: sleep)) of Sleep"
         case .discard: "Discard"
         case .cancelTimer: "Cancel Timer"
         }
@@ -33,11 +38,14 @@ struct MenuBarPresentation: Equatable {
         let mode = SessionPresentation.modeText(session.mode)
         let state = SessionPresentation.timerStateText(session.state)
         let clockText = clockText(for: duration)
-        let secondaryActions: [MenuBarAction] = TimerPanelPresentation.secondaryActions(for: session.mode).map { action in
+        let secondaryActions: [MenuBarAction] = TimerPanelPresentation.secondaryActions(for: session.mode).flatMap { action -> [MenuBarAction] in
             switch action {
-            case .completeSession: .completeSession
-            case .discard: .discard
-            case .cancelTimer: .cancelTimer
+            case .completeSession:
+                session.offeredSleep > .zero
+                    ? [.completeWithoutSleep(session.offeredSleep), .completeWithSleep(session.offeredSleep)]
+                    : [.completeSession]
+            case .discard: [.discard]
+            case .cancelTimer: [.cancelTimer]
             }
         }
         return Self(

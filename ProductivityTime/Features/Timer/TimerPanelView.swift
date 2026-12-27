@@ -9,6 +9,7 @@ struct TimerPanelView: View {
     @State private var isTimerMode = false
     @State private var minutes = 25
     @State private var minutesText = "25"
+    @State private var asksAboutSleep = false
     @StateObject private var windowVisibility = WindowVisibilityObserver()
 
     var body: some View {
@@ -26,7 +27,10 @@ struct TimerPanelView: View {
             }
             controls
                 .padding(.top, model.displayedActivity == nil ? 28 : 12)
-            if model.activeSession?.mode == .stopwatch {
+            if offeredSleep > .zero {
+                sleepOffer
+                    .padding(.top, 12)
+            } else if model.activeSession?.mode == .stopwatch {
                 Text("Complete to record this session. Discard to cancel without saving.")
                     .font(.system(size: 13, weight: .medium))
                     .fixedSize(horizontal: false, vertical: true)
@@ -54,10 +58,51 @@ struct TimerPanelView: View {
             synchronizeActiveSessionConfiguration()
         }
         .onDisappear { windowVisibility.stop() }
+        .alert("Take Out the Sleep?", isPresented: $asksAboutSleep) {
+            Button("Take Out") { complete(takingOutSleep: true) }
+            Button("Keep") { complete(takingOutSleep: false) }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Your Mac slept for \(SessionPresentation.compactDurationText(for: offeredSleep)) during this session. The session is recorded after you choose.")
+        }
     }
 
     private var ink: Color { Color(hex: palette.ink) }
     private var translucent: Color { .white.opacity(0.55) }
+
+    private var offeredSleep: Duration { model.activeSession?.offeredSleep ?? .zero }
+
+    /// Stays until it is answered, and the stopwatch goes on meanwhile.
+    private var sleepOffer: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) { sleepOfferContent }
+            VStack(alignment: .leading, spacing: 8) { sleepOfferContent }
+        }
+        .padding(.vertical, 10)
+        .padding(.leading, 18)
+        .padding(.trailing, 10)
+        .background(translucent, in: RoundedRectangle(cornerRadius: 24))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sleep.offer")
+    }
+
+    @ViewBuilder
+    private var sleepOfferContent: some View {
+        Label("Your Mac slept for \(SessionPresentation.compactDurationText(for: offeredSleep)).", systemImage: "moon.zzz.fill")
+            .font(.system(size: 15, weight: .bold))
+            .fixedSize()
+            .accessibilityIdentifier("sleep.text")
+        HStack(spacing: 4) {
+            Button("Take Out") { perform { try model.decideSleep(takeOut: true) } }
+                .buttonStyle(PillButtonStyle(background: ink, foreground: .white, height: 40, horizontalPadding: 18, fontSize: 14))
+                .help("Take this time out of the session")
+                .accessibilityIdentifier("sleep.takeOut")
+            Button("Keep") { perform { try model.decideSleep(takeOut: false) } }
+                .buttonStyle(PillButtonStyle(foreground: ink, height: 40, horizontalPadding: 16, fontSize: 14))
+                .help("Keep this time in the session")
+                .accessibilityIdentifier("sleep.keep")
+        }
+    }
 
     private var header: some View {
         HStack(spacing: 12) {
@@ -195,7 +240,9 @@ struct TimerPanelView: View {
 
         if model.activeSession?.mode == .stopwatch {
             HStack(spacing: 6) {
-                Button("Complete Session") { perform { try model.reset() } }
+                Button("Complete Session") {
+                    if offeredSleep > .zero { asksAboutSleep = true } else { perform { try model.reset() } }
+                }
                     .buttonStyle(PillButtonStyle(background: translucent, foreground: ink, height: 52))
                     .accessibilityIdentifier("timer.complete")
                 Button("Discard", role: .destructive) { perform { try model.cancel() } }
@@ -278,6 +325,13 @@ struct TimerPanelView: View {
             }
         } catch {
             model.record(error)
+        }
+    }
+
+    private func complete(takingOutSleep: Bool) {
+        perform {
+            try model.decideSleep(takeOut: takingOutSleep)
+            try model.reset()
         }
     }
 

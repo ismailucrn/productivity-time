@@ -313,6 +313,42 @@ final class ProductivityTimeUITests: XCTestCase {
         }
     }
 
+    func testSleepOfferTakesTheTimeOutOrAsksOnCompletion() {
+        let app = emptyFixtureApp()
+        app.launchArguments += ["paused-stopwatch=5300", "slept=2820"]
+        app.launch()
+        let window = app.windows.firstMatch
+        let resume = app.sheets.buttons["Resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        resume.click()
+        let takeOut = app.buttons["sleep.takeOut"]
+        XCTAssertTrue(takeOut.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["sleep.keep"].exists)
+        keepScreenshot(of: window, named: "sleep-1-offer")
+
+        app.buttons["timer.complete"].click()
+        let question = app.sheets.firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        XCTAssertTrue(question.buttons["Keep"].exists)
+        keepScreenshot(of: window, named: "sleep-2-question")
+        question.buttons["Cancel"].click()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+
+        app.buttons["history.show"].click()
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        corner.click(forDuration: 0.3, thenDragTo: corner.withOffset(CGVector(dx: -600, dy: -400)))
+        keepScreenshot(of: window, named: "sleep-3-smallest-window")
+        app.buttons["history.close"].click()
+
+        takeOut.click()
+        XCTAssertTrue(takeOut.waitForNonExistence(timeout: 5))
+        // Under an hour is left, so the clock no longer shows hours.
+        XCTAssertEqual(text(of: app.staticTexts["timer.duration.display"]).count, 5)
+        Thread.sleep(forTimeInterval: 2)
+        keepScreenshot(of: window, named: "sleep-4-taken-out")
+        app.buttons["timer.discard"].click()
+    }
+
     private func keepScreenshot(of window: XCUIElement, named name: String) {
         let attachment = XCTAttachment(screenshot: window.screenshot())
         attachment.name = name
