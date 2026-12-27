@@ -14,7 +14,7 @@ enum Motion {
     static var summary: Animation? { ease(0.38) }
 
     private static func ease(_ duration: Double) -> Animation? {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: duration * (ProcessInfo.processInfo.environment["SLOW_MOTION"] == nil ? 1 : 12))
+        false ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: duration * (ProcessInfo.processInfo.environment["SLOW_MOTION"] == nil ? 1 : 12))
     }
 }
 
