@@ -66,7 +66,7 @@ struct SessionEditorView: View {
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
-            .buttonStyle(.plain)
+            .buttonStyle(TileButtonStyle())
             .accessibilityLabel("Activity, \(activity?.name.value ?? "none")")
             .accessibilityIdentifier("session-editor.activity")
         }
@@ -125,7 +125,7 @@ struct SessionEditorView: View {
         DatePicker("Finished", selection: $draft.completedAt, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
             .labelsHidden()
             .datePickerStyle(.compact)
-            .controlSize(.large)
+            .fixedSize()
             .accessibilityIdentifier("session-editor.finished")
     }
 
@@ -156,6 +156,13 @@ struct SessionEditorView: View {
         } catch {
             model.record(error)
         }
+    }
+}
+
+/// Shows the label as it is, because the plain style puts a second button into the accessibility tree.
+private struct TileButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 

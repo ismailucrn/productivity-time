@@ -542,7 +542,9 @@ final class ProductivityTimeUITests: XCTestCase {
         replaceText(of: hours, with: "1")
         replaceText(of: app.textFields["session-editor.minutes"], with: "20")
         keepScreenshot(of: app.windows.firstMatch, named: "16-session-add")
-        app.descendants(matching: .any)["session-editor.activity"].click()
+        let activityMenus = app.descendants(matching: .any).matching(identifier: "session-editor.activity")
+        XCTAssertEqual(activityMenus.count, 1)
+        activityMenus.firstMatch.click()
         app.menuItems["Reading"].click()
         app.buttons["session-editor.save"].click()
 
