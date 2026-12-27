@@ -8,15 +8,19 @@ struct ContentView: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                TimerPanelView(palette: palette, openPanel: $openPanel)
+                TimerPanelView(palette: palette, openPanel: $openPanel.animation(Motion.selection))
                 ActivityDockView()
                     .padding([.horizontal, .bottom], 14)
             }
             if let openPanel {
-                panel(openPanel)
+                ZStack { panel(openPanel) }
                     .frame(width: 360)
+                    .frame(maxHeight: .infinity)
+                    .background(Color.panel)
+                    .clipShape(RoundedRectangle(cornerRadius: 28))
                     .padding([.vertical, .trailing], 12)
                     .ignoresSafeArea(.container, edges: .top)
+                    .transition(SoftTransition(enteringFrom: 28, leavingTo: 28))
             }
         }
         .foregroundStyle(Color(hex: palette.ink))
@@ -35,19 +39,31 @@ struct ContentView: View {
     @ViewBuilder
     private func panel(_ kind: SidePanelKind) -> some View {
         switch kind {
-        case .summary: SummaryView { openPanel = nil }
-        case .history: HistoryView { openPanel = nil }
+        case .summary:
+            SummaryView(onClose: closePanel)
+                .transition(SoftTransition(enteringFrom: -10))
+        case .history:
+            HistoryView(onClose: closePanel)
+                .transition(SoftTransition(enteringFrom: 10))
         }
     }
 
-    @ViewBuilder
+    private func closePanel() {
+        withAnimation(Motion.selection) { openPanel = nil }
+    }
+
     private var background: some View {
-        if let session = model.activeSession, session.mode == .stopwatch {
-            StopwatchRingsView(seconds: model.displayedDuration.timeInterval, palette: palette)
-                .id(session.id)
-        } else {
-            fillBackground
+        ZStack {
+            // Stays behind both, so that the window does not shine through while one replaces the other.
+            Color(hex: palette.ground)
+            if let session = model.activeSession, session.mode == .stopwatch {
+                StopwatchRingsView(seconds: model.displayedDuration.timeInterval, palette: palette)
+                    .id(session.id)
+            } else {
+                fillBackground
+            }
         }
+        .animation(Motion.session, value: model.activeSession?.id)
     }
 
     private var fillBackground: some View {
@@ -108,7 +124,7 @@ enum SidePanelKind {
     case history
 }
 
-/// The dark panel on the right, with its title and close button.
+/// The content of the dark panel on the right, with its title and close button.
 struct SidePanel<Content: View>: View {
     let title: String
     /// The start of the accessibility identifiers, as in "history.close".
@@ -138,8 +154,6 @@ struct SidePanel<Content: View>: View {
         .padding(.horizontal, 24)
         .frame(maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white)
-        .background(Color.panel)
-        .clipShape(RoundedRectangle(cornerRadius: 28))
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title) panel")

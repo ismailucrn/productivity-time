@@ -10,6 +10,8 @@ struct TimerPanelView: View {
     @State private var minutes = 25
     @State private var minutesText = "25"
     @State private var asksAboutSleep = false
+    @Namespace private var modeChoice
+    @Namespace private var presetChoice
     @StateObject private var windowVisibility = WindowVisibilityObserver()
 
     var body: some View {
@@ -18,12 +20,14 @@ struct TimerPanelView: View {
             Spacer(minLength: 8)
             if model.displayedActivity == nil && model.activeSession == nil {
                 emptyState
+                    .transition(SoftTransition())
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     title
                     clock
                 }
                 .layoutPriority(1)
+                .transition(SoftTransition())
             }
             controls
                 .padding(.top, model.displayedActivity == nil ? 28 : 12)
@@ -49,6 +53,7 @@ struct TimerPanelView: View {
         }
         .padding(.horizontal, 48)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .animation(Motion.session, value: model.activeSession?.state)
         .background(WindowVisibilityAttachment(observer: windowVisibility))
         .onAppear {
             windowVisibility.bind(model: model)
@@ -111,6 +116,10 @@ struct TimerPanelView: View {
                 modeButton("Stopwatch", isTimer: false)
                 modeButton("Timer", isTimer: true)
             }
+            .background {
+                SlidingBackground(id: isTimerMode, namespace: modeChoice, color: .panel)
+                    .opacity(model.activeSession == nil ? 1 : 0.4)
+            }
             .padding(3)
             .background(translucent, in: Capsule())
             .disabled(model.activeSession != nil)
@@ -145,14 +154,14 @@ struct TimerPanelView: View {
 
     private func modeButton(_ title: String, isTimer: Bool) -> some View {
         let isSelected = isTimerMode == isTimer
-        return Button(title) { isTimerMode = isTimer }
+        return Button(title) { withAnimation(Motion.selection) { isTimerMode = isTimer } }
             .buttonStyle(PillButtonStyle(
-                background: isSelected ? .panel : .clear,
                 foreground: isSelected ? .white : .panel,
                 height: 38,
                 horizontalPadding: 18,
                 fontSize: 14
             ))
+            .slidingBackgroundTarget(isTimer, in: modeChoice)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityIdentifier(isTimer ? "timer.mode.timer" : "timer.mode.stopwatch")
     }
@@ -171,16 +180,22 @@ struct TimerPanelView: View {
     }
 
     private var title: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
-            Text(model.activeSession?.title ?? model.displayedActivity?.name.value ?? "")
+        let name = model.activeSession?.title ?? model.displayedActivity?.name.value ?? ""
+        return HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Text(name)
                 .font(.system(size: 34, weight: .heavy).width(.expanded))
                 .lineLimit(1)
                 .accessibilityIdentifier("timer.title")
+                // A new text for each name, because a text that changes its width is cut off meanwhile.
+                .id(name)
+                .transition(SoftTransition())
             statusText
                 .font(.system(size: 18, weight: .semibold))
                 .fixedSize()
                 .accessibilityIdentifier("timer.status")
         }
+        // Moves as one, so that a text that fades out stays in line.
+        .geometryGroup()
     }
 
     private var statusText: Text {
@@ -206,6 +221,8 @@ struct TimerPanelView: View {
                 .tracking(-0.03 * size)
                 .lineLimit(1)
                 .minimumScaleFactor(0.4)
+                // The digits roll when another duration is chosen. Ticks are not animated.
+                .contentTransition(.numericText())
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
                 .accessibilityIdentifier("timer.duration.display")
         }
@@ -227,10 +244,7 @@ struct TimerPanelView: View {
     @ViewBuilder
     private var controlGroups: some View {
         Button(action: primaryAction) {
-            HStack(spacing: 10) {
-                Image(systemName: model.activeSession?.state == .running ? "pause.fill" : "play.fill")
-                Text(primaryTitle)
-            }
+            PrimaryLabel(title: primaryTitle, isRunning: model.activeSession?.state == .running)
             .frame(minWidth: 96)
         }
         .buttonStyle(PillButtonStyle(background: ink, foreground: .white, height: 60, horizontalPadding: 28, fontSize: 19))
@@ -249,25 +263,36 @@ struct TimerPanelView: View {
                     .buttonStyle(PillButtonStyle(foreground: ink, height: 52))
                     .accessibilityIdentifier("timer.discard")
             }
+            .transition(SoftTransition(enteringFrom: -10))
         } else if model.activeSession?.mode == .timer {
             Button("Cancel Timer", role: .destructive) { perform { try model.cancel() } }
                 .buttonStyle(PillButtonStyle(foreground: ink, height: 52))
                 .accessibilityIdentifier("timer.cancel")
+                .transition(SoftTransition(enteringFrom: -10))
         } else if isTimerMode {
             HStack(spacing: 6) {
-                ForEach([5, 25, 50], id: \.self) { preset in
-                    Button("\(preset) min") { minutes = preset }
+                ForEach(presets, id: \.self) { preset in
+                    Button("\(preset) min") { withAnimation(Motion.selection) { minutes = preset } }
                         .buttonStyle(PillButtonStyle(
-                            background: minutes == preset ? .panel : .clear,
                             foreground: minutes == preset ? .white : ink,
                             horizontalPadding: 16
                         ))
+                        .slidingBackgroundTarget(preset, in: presetChoice)
                         .accessibilityLabel(minutes == preset ? "\(preset) minutes, selected" : "\(preset) minutes")
                 }
             }
+            .background {
+                if presets.contains(minutes) {
+                    SlidingBackground(id: minutes, namespace: presetChoice, color: .panel)
+                }
+            }
+            .transition(SoftTransition(enteringFrom: -10))
             customDuration
+                .transition(SoftTransition(enteringFrom: -10))
         }
     }
+
+    private let presets = [5, 25, 50]
 
     private var customDuration: some View {
         HStack(spacing: 4) {
@@ -350,6 +375,46 @@ struct TimerPanelView: View {
             from: activeSession.configuredDuration,
             fallback: minutes
         )
+    }
+}
+
+/// The symbol and the title of the main button.
+private struct PrimaryLabel: View {
+    let title: String
+    let isRunning: Bool
+    // A button updates its label without animation when it is clicked, so the label follows on its own.
+    @State private var shownTitle: String
+    @State private var pause: Double
+
+    init(title: String, isRunning: Bool) {
+        self.title = title
+        self.isRunning = isRunning
+        _shownTitle = State(initialValue: title)
+        _pause = State(initialValue: isRunning ? 1 : 0)
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                PlayPauseShape(pause: pause)
+                // Rounds the corners.
+                PlayPauseShape(pause: pause).stroke(style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+            }
+            .frame(width: 15, height: 15)
+            .padding(1)
+            .accessibilityHidden(true)
+            Text(shownTitle)
+                .fixedSize()
+                .id(shownTitle)
+                .transition(SoftTransition())
+        }
+        .geometryGroup()
+        .onChange(of: title) { _, title in
+            withAnimation(Motion.session) {
+                shownTitle = title
+                pause = isRunning ? 1 : 0
+            }
+        }
     }
 }
 
