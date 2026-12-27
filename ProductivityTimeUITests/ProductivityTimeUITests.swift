@@ -16,11 +16,13 @@ final class ProductivityTimeUITests: XCTestCase {
     }
 
     private func addActivity(named name: String, in app: XCUIApplication) {
+        let add = app.buttons["activity.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.click()
         let field = app.textFields["activity.name"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.click()
         field.typeText(name)
-        app.buttons["activity.add"].click()
+        add.click()
         XCTAssertTrue(activityRow(named: name, in: app).waitForExistence(timeout: 5))
     }
 
@@ -199,45 +201,54 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(activityRow(named: "Study", in: app).isSelected)
     }
 
-    func testNewActivityFieldTakesTheKeyboardOnlyAfterAClick() {
+    func testNewActivityFieldOpensOnlyFromTheAddButton() {
         let app = emptyFixtureApp()
         app.launch()
+        let window = app.windows.firstMatch
+        let add = app.buttons["activity.add"]
         let field = app.textFields["activity.name"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(field.exists)
+        keepScreenshot(of: window, named: "26-no-activities")
+
+        // The field is ready to type in, and Return adds the activity.
+        add.click()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        func hasKeyboard() -> Bool { field.value(forKey: "hasKeyboardFocus") as? Bool ?? false }
-        Thread.sleep(forTimeInterval: 1)
-        XCTAssertFalse(hasKeyboard())
-        keepScreenshot(of: app.windows.firstMatch, named: "26-field-at-rest")
-
-        field.click()
-        XCTAssertTrue(hasKeyboard())
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
-        XCTAssertFalse(hasKeyboard())
-
-        field.click()
-        field.typeText("Reading\r")
+        Thread.sleep(forTimeInterval: 0.5)
+        keepScreenshot(of: window, named: "27-field-open")
+        app.typeText("Reading\r")
         XCTAssertTrue(activityRow(named: "Reading", in: app).waitForExistence(timeout: 5))
-        XCTAssertFalse(hasKeyboard())
-
-        app.buttons["timer.primary"].click()
-        XCTAssertTrue(app.buttons["timer.complete"].waitForExistence(timeout: 5))
-        XCTAssertFalse(hasKeyboard())
-
-        // The window opens again without a cursor too.
-        field.click()
-        app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
-        app.statusItems.firstMatch.click()
-        app.menuItems["Open Productivity Time"].click()
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        Thread.sleep(forTimeInterval: 1)
-        XCTAssertFalse(hasKeyboard())
+        keepScreenshot(of: window, named: "28-field-closed")
 
-        // The button leads to the field while there is no name yet.
-        app.buttons["activity.add"].click()
-        XCTAssertTrue(hasKeyboard())
-        app.typeText("Writing\r")
-        XCTAssertTrue(activityRow(named: "Writing", in: app).waitForExistence(timeout: 5))
+        // A click elsewhere, the button and Escape close it without adding anything.
+        add.click()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.typeText("Wri")
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+
+        add.click()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        add.click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+
+        app.buttons["history.show"].click()
+        let history = app.descendants(matching: .any)["history.card"]
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        add.click()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(history.exists)
+        XCTAssertFalse(activityRow(named: "Wri", in: app).exists)
+
+        // A name that is taken keeps the field open, so that it can be changed.
+        add.click()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.typeText("Reading\r")
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertTrue(field.exists)
     }
 
     func testDeleteAsksForConfirmationBeforeRemovingActivity() {

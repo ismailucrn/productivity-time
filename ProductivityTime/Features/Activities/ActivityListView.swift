@@ -9,7 +9,9 @@ struct ActivityDockView: View {
     @State private var renamedActivityName = ""
     @State private var activityPendingDeletion: Activity?
     @Namespace private var choice
-    @FocusState private var isNaming: Bool
+    /// Whether the field for a new activity is open.
+    @State private var isNaming = false
+    @FocusState private var isNameFocused: Bool
     @State private var widths: [UUID: CGFloat] = [:]
     @State private var drag: ActivityDrag?
     /// Where the drag began, among the activities.
@@ -62,27 +64,13 @@ struct ActivityDockView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            TextField(
-                "New activity",
-                text: $name,
-                prompt: Text("New activity").foregroundStyle(Color.panelSecondaryText)
-            )
-            .textFieldStyle(.plain)
-            .font(.system(size: 15, weight: .semibold))
-            .padding(.horizontal, 12)
-            .frame(width: 140)
-            .focused($isNaming)
-            .onSubmit(addActivity)
-            .accessibilityIdentifier("activity.name")
-            .background(TypingOnlyWhenAsked())
-
-            Button(action: addActivity) {
-                Image(systemName: "plus")
+            HStack(spacing: 6) {
+                if isNaming {
+                    nameField.transition(SoftTransition(enteringFrom: 10, leavingTo: 10))
+                }
+                addButton
             }
-            .buttonStyle(PillButtonStyle(background: .panelControl, foreground: .white, horizontalPadding: 0))
-            .help("Add activity")
-            .accessibilityLabel("Add activity")
-            .accessibilityIdentifier("activity.add")
+            .background(FocusRest(onDismiss: isNaming ? stopNaming : nil))
         }
         .padding(8)
         .foregroundStyle(.white)
@@ -108,6 +96,50 @@ struct ActivityDockView: View {
         } message: {
             Text("Delete \(activityPendingDeletion?.name.value ?? "this activity")? This cannot be undone.")
         }
+    }
+
+    private var nameField: some View {
+        TextField(
+            "New activity",
+            text: $name,
+            prompt: Text("New activity").foregroundStyle(Color.panelSecondaryText)
+        )
+        .textFieldStyle(.plain)
+        .font(.system(size: 15, weight: .semibold))
+        .padding(.horizontal, 18)
+        .frame(width: 180, height: 48)
+        .background(Color.panelTrack, in: Capsule())
+        .focused($isNameFocused)
+        .onAppear { isNameFocused = true }
+        .onSubmit(addActivity)
+        .accessibilityIdentifier("activity.name")
+    }
+
+    /// Opens the field, and then adds what is typed there or closes it again while it is empty.
+    private var addButton: some View {
+        let isCancel = isNaming && name.isEmpty
+        let title = isCancel ? "Cancel" : "Add activity"
+        // Without any activity the bar is empty, so the button says what it is for.
+        let isLabeled = model.activities.isEmpty && !isNaming
+        return Button {
+            if isNaming { addActivity() } else { withAnimation(Motion.selection) { isNaming = true } }
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: "plus")
+                    .rotationEffect(.degrees(isCancel ? 45 : 0))
+                    .animation(Motion.selection, value: isCancel)
+                if isLabeled { Text("New activity") }
+            }
+        }
+        .buttonStyle(PillButtonStyle(background: .panelControl, foreground: .white, horizontalPadding: isLabeled ? 18 : 0, fontSize: isLabeled ? 15 : 16))
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("activity.add")
+    }
+
+    private func stopNaming() {
+        name = ""
+        withAnimation(Motion.selection) { isNaming = false }
     }
 
     private func item(for activity: Activity) -> some View {
@@ -211,17 +243,13 @@ struct ActivityDockView: View {
     }
 
     private func addActivity() {
-        guard !name.isEmpty else {
-            isNaming = true
-            return
-        }
+        guard !name.isEmpty else { return stopNaming() }
         perform {
             try withAnimation(Motion.selection) {
                 let activity = try model.createActivity(named: name)
                 model.selectActivity(activity.id)
             }
-            name = ""
-            isNaming = false
+            stopNaming()
         }
     }
 
@@ -314,45 +342,54 @@ struct ActivityDrag {
     }
 }
 
-/// Goes behind a text field, so that it takes the keyboard only after a click or Tab and gives it back on a click elsewhere.
+/// Goes behind the button and the field for a new activity, to close the field on Escape or a click elsewhere.
 ///
-/// By itself, macOS starts typing in the first field of a window as soon as it opens, and stays there.
-private struct TypingOnlyWhenAsked: NSViewRepresentable {
-    func makeNSView(context: Context) -> RestingFocusView { RestingFocusView() }
-    func updateNSView(_ nsView: RestingFocusView, context: Context) {}
+/// It also holds the keyboard focus when the window opens. By itself, macOS starts typing in the first field it finds.
+private struct FocusRest: NSViewRepresentable {
+    /// Nil while there is nothing to close.
+    let onDismiss: (() -> Void)?
+
+    func makeNSView(context: Context) -> FocusRestView { FocusRestView() }
+    func updateNSView(_ nsView: FocusRestView, context: Context) { nsView.onDismiss = onDismiss }
 }
 
-/// Holds the keyboard focus of the window while nobody types in the field in front of it.
-private final class RestingFocusView: NSView {
-    private var clickMonitor: Any?
+private final class FocusRestView: NSView {
+    private static let escapeKey: UInt16 = 53
+
+    var onDismiss: (() -> Void)?
+    private var eventMonitor: Any?
 
     override var acceptsFirstResponder: Bool { true }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
-        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
-        clickMonitor = nil
+        if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
+        eventMonitor = nil
         guard let window else { return }
         window.initialFirstResponder = self
-        // The window can come back later with the same field.
-        NotificationCenter.default.addObserver(self, selector: #selector(rest), name: NSWindow.willCloseNotification, object: window)
-        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            self?.restAfterClickElsewhere(event)
-            return event
+        // The window can come back later with the same content.
+        NotificationCenter.default.addObserver(self, selector: #selector(dismiss), name: NSWindow.willCloseNotification, object: window)
+        // Comes before the shortcuts of the window, where Escape closes the panel on the right.
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+            self?.handle(event) == true ? nil : event
         }
     }
 
-    @objc private func rest() {
+    @objc private func dismiss() {
         window?.makeFirstResponder(self)
+        onDismiss?()
     }
 
-    private func restAfterClickElsewhere(_ event: NSEvent) {
-        guard let window, event.window === window,
-              let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
-              let field = editor.delegate as? NSView,
-              convert(field.bounds, from: field).intersects(bounds),
-              !bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-        rest()
+    /// Returns whether nothing else should get the event.
+    private func handle(_ event: NSEvent) -> Bool {
+        guard onDismiss != nil, let window, event.window === window else { return false }
+        if event.type == .keyDown {
+            guard event.keyCode == Self.escapeKey else { return false }
+            dismiss()
+            return true
+        }
+        if !bounds.contains(convert(event.locationInWindow, from: nil)) { dismiss() }
+        return false
     }
 }
