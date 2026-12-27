@@ -29,45 +29,64 @@ enum StopwatchRings {
     static func ringWidth(completedHours: Int) -> Double {
         max(8, 528 / Double(ringsPerHour * (completedHours + 1)))
     }
+
+    /// How large the rings are in a window of this size, compared to `designSize`.
+    static func scale(in size: CGSize) -> Double {
+        min(size.width / designSize.width, size.height / designSize.height)
+    }
+
+    /// How many points the outer end of the current ring moves in a second.
+    static func speed(at seconds: Double, ringWidth: Double, scale: Double) -> Double {
+        let ring = (max(0, seconds) / secondsPerRing).rounded(.down)
+        return 2 * .pi * (coreRadius + (ring + 1) * ringWidth) * scale / secondsPerRing
+    }
 }
 
 /// All rings of one tone, including the part of the current ring that is already drawn. The dot
 /// in the middle has the hour tone.
 struct StopwatchRingsShape: Shape {
     let tone: StopwatchRings.Tone
-    var seconds: Double
-    var ringWidth: Double
-
-    var animatableData: AnimatablePair<Double, Double> {
-        get { AnimatablePair(seconds, ringWidth) }
-        set {
-            seconds = newValue.first
-            ringWidth = newValue.second
-        }
-    }
+    let seconds: Double
+    let ringWidth: Double
 
     func path(in rect: CGRect) -> Path {
-        let design = StopwatchRings.designSize
-        let scale = min(rect.width / design.width, rect.height / design.height)
-        let center = CGPoint(x: rect.minX + rect.width * 0.73, y: rect.minY + rect.height * 0.455)
         let progress = max(0, seconds) / StopwatchRings.secondsPerRing
         let completed = Int(progress)
-        let part = progress - Double(completed)
 
         var path = Path()
         if tone == .hour {
-            let dot = StopwatchRings.dotRadius * scale
+            let center = StopwatchRingShape.center(in: rect)
+            let dot = StopwatchRings.dotRadius * StopwatchRings.scale(in: rect.size)
             path.addEllipse(in: CGRect(x: center.x - dot, y: center.y - dot, width: dot * 2, height: dot * 2))
         }
         for index in 0...completed where StopwatchRings.tone(ofRing: index) == tone {
-            let inner = (StopwatchRings.coreRadius + Double(index) * ringWidth) * scale
-            let outer = inner + ringWidth * scale
-            let end = index < completed ? 1 : part
-            guard end > 0 else { continue }
-            path.addArc(center: center, radius: outer, from: 0, to: end)
-            path.addArc(center: center, radius: inner, from: end, to: 0)
-            path.closeSubpath()
+            let part = index < completed ? 1 : progress - Double(completed)
+            path.addPath(StopwatchRingShape(index: index, part: part, ringWidth: ringWidth).path(in: rect))
         }
+        return path
+    }
+}
+
+/// One ring, or the part of it that is already drawn, from 0 to 1.
+struct StopwatchRingShape: Shape {
+    let index: Int
+    let part: Double
+    let ringWidth: Double
+
+    static func center(in rect: CGRect) -> CGPoint {
+        CGPoint(x: rect.minX + rect.width * 0.73, y: rect.minY + rect.height * 0.455)
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard part > 0 else { return path }
+        let center = Self.center(in: rect)
+        let scale = StopwatchRings.scale(in: rect.size)
+        let inner = (StopwatchRings.coreRadius + Double(index) * ringWidth) * scale
+        let outer = inner + ringWidth * scale
+        path.addArc(center: center, radius: outer, from: 0, to: part)
+        path.addArc(center: center, radius: inner, from: part, to: 0)
+        path.closeSubpath()
         return path
     }
 }
@@ -82,28 +101,33 @@ private extension Path {
     }
 }
 
-/// The background of the window during a stopwatch session.
+/// The rings of a stopwatch, of which only the current one moves.
 struct StopwatchRingsView: View {
     let seconds: Double
+    let isRunning: Bool
     let palette: ActivityPalette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     @State private var ringWidth: Double
 
-    init(seconds: Double, palette: ActivityPalette) {
+    init(seconds: Double, isRunning: Bool, palette: ActivityPalette) {
         self.seconds = seconds
+        self.isRunning = isRunning
         self.palette = palette
         _ringWidth = State(initialValue: Self.width(at: seconds))
     }
 
     var body: some View {
-        ZStack {
-            Color(hex: palette.ground)
-            ForEach(StopwatchRings.Tone.allCases, id: \.self) { tone in
-                StopwatchRingsShape(tone: tone, seconds: seconds, ringWidth: ringWidth)
-                    .fill(Color(hex: palette.color(of: tone)))
-            }
+        GeometryReader { proxy in
+            let speed = StopwatchRings.speed(at: seconds, ringWidth: ringWidth, scale: StopwatchRings.scale(in: proxy.size))
+            RingsLayers(
+                seconds: seconds,
+                rate: isRunning ? 1 : 0,
+                framesPerSecond: SteadyValue.framesPerSecond(pixelsPerSecond: speed * displayScale),
+                palette: palette,
+                ringWidth: ringWidth
+            )
         }
-        .animation(reduceMotion ? nil : .linear(duration: 1), value: seconds)
         .onChange(of: Self.width(at: seconds)) { _, width in
             // One smooth move at each full hour makes room for the next twelve rings.
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 1.8)) { ringWidth = width }
@@ -114,6 +138,52 @@ struct StopwatchRingsView: View {
 
     private static func width(at seconds: Double) -> Double {
         StopwatchRings.ringWidth(completedHours: StopwatchRings.completedHours(at: seconds))
+    }
+}
+
+/// Animatable, so that both layers always have the same ring width.
+private struct RingsLayers: View, Animatable {
+    let seconds: Double
+    let rate: Double
+    let framesPerSecond: Double
+    let palette: ActivityPalette
+    var ringWidth: Double
+
+    nonisolated var animatableData: Double {
+        get { ringWidth }
+        set { ringWidth = newValue }
+    }
+
+    var body: some View {
+        SteadyMotion(value: seconds, rate: rate, framesPerSecond: framesPerSecond) { seconds in
+            let progress = max(0, seconds) / StopwatchRings.secondsPerRing
+            let current = Int(progress)
+            ZStack {
+                CompletedRings(count: current, ringWidth: ringWidth, palette: palette)
+                    .equatable()
+                StopwatchRingShape(index: current, part: progress - Double(current), ringWidth: ringWidth)
+                    .fill(Color(hex: palette.color(of: StopwatchRings.tone(ofRing: current))))
+            }
+        }
+    }
+}
+
+/// The rings that no longer change, as one picture. As shapes, they would all be drawn again for
+/// each frame of the current ring, which takes longer with every hour.
+private struct CompletedRings: View, Equatable {
+    let count: Int
+    let ringWidth: Double
+    let palette: ActivityPalette
+
+    var body: some View {
+        Canvas(opaque: true) { context, size in
+            let rect = CGRect(origin: .zero, size: size)
+            context.fill(Path(rect), with: .color(Color(hex: palette.ground)))
+            for tone in StopwatchRings.Tone.allCases {
+                let rings = StopwatchRingsShape(tone: tone, seconds: Double(count) * StopwatchRings.secondsPerRing, ringWidth: ringWidth)
+                context.fill(rings.path(in: rect), with: .color(Color(hex: palette.color(of: tone))))
+            }
+        }
     }
 }
 
