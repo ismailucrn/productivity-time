@@ -15,6 +15,8 @@ struct SummaryView: View {
     /// The start of a past period. Nil shows the current one, also after it changes at midnight.
     @State private var pastStart: Date?
     @State private var selectedDay: Date?
+    /// Shows the periods before in place of the working hours.
+    @State private var prefersTrend = false
     /// Where new content comes from.
     @State private var entrance: CGFloat = 10
     @Namespace private var periodChoice
@@ -44,14 +46,7 @@ struct SummaryView: View {
                             .transition(SoftTransition(enteringFrom: entrance))
                     }
                     if isWide {
-                        SummaryTrendView(
-                            period: period,
-                            trend: PeriodTrend(
-                                period: period, shownStart: summary.start,
-                                sessions: model.completedSessions, now: context.date, calendar: calendar
-                            ),
-                            shownStart: summary.start
-                        ) { show($0, from: summary) }
+                        bottomChart(for: summary, now: context.date)
                             .padding(.bottom, 22)
                     }
                 }
@@ -147,6 +142,29 @@ struct SummaryView: View {
 
     // MARK: Content
 
+    /// The working hours, or the periods before.
+    private func bottomChart(for summary: PeriodSummary, now: Date) -> some View {
+        let trend = PeriodTrend(
+            period: period, shownStart: summary.start, sessions: model.completedSessions, now: now, calendar: calendar
+        )
+        return ZStack {
+            if let hours = summary.workingHours, !prefersTrend {
+                WorkingHoursView(
+                    hours: hours, barHeight: 48,
+                    trendTitle: SummaryPresentation.title(of: trend, period: period),
+                    onShowTrend: { withAnimation(Motion.selection) { prefersTrend = true } }
+                )
+                .transition(SoftTransition())
+            } else {
+                SummaryTrendView(
+                    period: period, trend: trend, shownStart: summary.start,
+                    onShowHours: summary.workingHours == nil ? nil : { withAnimation(Motion.selection) { prefersTrend = false } }
+                ) { show($0, from: summary) }
+                    .transition(SoftTransition())
+            }
+        }
+    }
+
     /// The bars and rows fill up with `growth`, from 0 to 1.
     private func content(for summary: PeriodSummary, growth: Double) -> some View {
         let chosenDay = period == .day ? nil : summary.days.first { $0.start == selectedDay }
@@ -168,6 +186,8 @@ struct SummaryView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         header(for: summary, chosenDay: chosenDay)
                         chart(for: summary, growth: growth)
+                        if let timeline = summary.timeline { DayTimelineView(timeline: timeline, growth: growth) }
+                        if !isWide, let hours = summary.workingHours { WorkingHoursView(hours: hours, barHeight: 32) }
                         rows(for: totals, growth: growth, isStacked: false)
                         runningNote(for: summary, chosenDay: chosenDay)
                     }
@@ -336,6 +356,30 @@ enum SummaryPresentation {
         let height = columnHeight * (totals.duration / longest)
         let gaps = gap * CGFloat(totals.activities.count - 1)
         return max(0, height - gaps) * (duration / totals.duration)
+    }
+
+    static func title(of trend: PeriodTrend, period: SummaryPeriod) -> String {
+        let unit = switch period {
+        case .day: "days"
+        case .week: "weeks"
+        case .month: "months"
+        }
+        return "\(trend.endsNow ? "Last " : "")\(trend.items.count) \(unit)"
+    }
+
+    /// Names the usual hours, once there are any.
+    static func title(of hours: WorkingHours, locale: Locale = .autoupdatingCurrent) -> String {
+        guard !hours.usualRanges.isEmpty else { return "Hours of the day" }
+        let ranges = hours.usualRanges.map { "\(hourText($0.lowerBound, locale: locale))–\(hourText($0.upperBound, locale: locale))" }
+        return "Mostly \(ranges.joined(separator: " and "))"
+    }
+
+    /// A full hour as the Mac shows the time, such as 13:00 or 1 PM.
+    static func hourText(_ hour: Int, locale: Locale = .autoupdatingCurrent) -> String {
+        // In UTC, where no hour is left out when the clocks change.
+        var style = Date.FormatStyle(locale: locale, timeZone: .gmt).hour()
+        if [.zeroToTwentyThree, .oneToTwentyFour].contains(locale.hourCycle) { style = style.minute() }
+        return Date(timeIntervalSinceReferenceDate: Double(hour % 24) * 3_600).formatted(style)
     }
 
     /// The empty places before the first day of a month, in a calendar that starts with the first weekday.

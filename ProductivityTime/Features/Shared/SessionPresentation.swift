@@ -55,6 +55,30 @@ enum SessionPresentation {
         mode == .timer ? "Timer" : "Stopwatch"
     }
 
+    static func timeText(_ date: Date) -> String {
+        date.formatted(.dateTime.hour().minute())
+    }
+
+    /// The start and the end of a span. From 24 hours on, the times alone would look like one day, so they get their dates.
+    static func timeTexts(for span: DateInterval) -> (start: String, end: String) {
+        guard span.duration >= 24 * 3_600 else { return (timeText(span.start), timeText(span.end)) }
+        let style = Date.FormatStyle.dateTime.day().month().hour().minute()
+        return (span.start.formatted(style), span.end.formatted(style))
+    }
+
+    /// When a session took place, or when it was completed if its start is not known.
+    static func dateText(for session: CompletedSession) -> String {
+        if let start = session.workPeriods?.first?.start, let end = session.workPeriods?.last?.end, start < end {
+            let span = DateInterval(start: start, end: end)
+            let times = timeTexts(for: span)
+            if span.duration >= 24 * 3_600 { return "\(times.start) – \(times.end)" }
+            if times.start != times.end {
+                return "\(start.formatted(.dateTime.day().month().year())), \(times.start)–\(times.end)"
+            }
+        }
+        return session.completedAt.formatted(.dateTime.day().month().year().hour().minute())
+    }
+
     /// Deleting a session does not reach the copies outside the app, so the question names them.
     static func deletionMessage(for session: CompletedSession, deliveries: [DeliveryDestination: DestinationDelivery]) -> String {
         let question = "Delete \(session.titleSnapshot), \(compactDurationText(for: session.duration))? This cannot be undone."

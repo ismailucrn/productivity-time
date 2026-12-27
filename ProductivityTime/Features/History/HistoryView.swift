@@ -126,7 +126,7 @@ struct HistoryView: View {
                         .fixedSize()
                 }
                 .font(.system(size: 17, weight: .bold))
-                Text("\(SessionPresentation.modeText(session.mode)) · \(session.completedAt, format: .dateTime.day().month().year().hour().minute())")
+                Text("\(SessionPresentation.modeText(session.mode)) · \(SessionPresentation.dateText(for: session))")
                     .foregroundStyle(Color.panelSecondaryText)
                 destinationRow(for: session, destination: .appleNotes, name: "Apple Notes")
                 destinationRow(for: session, destination: .notion, name: "Notion")

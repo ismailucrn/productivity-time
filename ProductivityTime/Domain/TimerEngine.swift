@@ -11,6 +11,9 @@ final class TimerEngine {
     private var timerRemaining: Duration
     private var timerDeadline: Duration?
     private var timerCompletionDate: Date?
+    /// The periods that a pause or the end has closed. Nil when they are not known.
+    private var closedPeriods: [DateInterval]? = []
+    private var periodStart: Date?
 
     init(mode: TimerMode, clock: any MonotonicClock) {
         self.mode = mode
@@ -24,10 +27,11 @@ final class TimerEngine {
         }
     }
 
-    init(mode: TimerMode, clock: any MonotonicClock, restoredDuration: Duration, state: TimerState) {
+    init(mode: TimerMode, clock: any MonotonicClock, restoredDuration: Duration, workPeriods: [DateInterval]?, state: TimerState) {
         self.mode = mode
         self.clock = clock
         self.state = state
+        closedPeriods = workPeriods
 
         switch mode {
         case .stopwatch:
@@ -55,6 +59,25 @@ final class TimerEngine {
         }
     }
 
+    /// When the time was spent, without the pauses. Stays available after the end, until the next start.
+    var workPeriods: [DateInterval]? {
+        guard let closedPeriods else { return nil }
+        guard let periodStart else { return closedPeriods }
+        // Measured on the monotonic clock, so that a change of the system time does not stretch it.
+        let elapsed: Duration = switch mode {
+        case .stopwatch: stopwatchSegmentStartedAt.map { clock.now - $0 } ?? .zero
+        case .timer: timerRemaining - displayDuration
+        }
+        guard elapsed > .zero else { return closedPeriods }
+        return closedPeriods + [DateInterval(start: periodStart, duration: elapsed.timeInterval)]
+    }
+
+    /// Has to come before the change that stops the time.
+    private func closePeriod() {
+        closedPeriods = workPeriods
+        periodStart = nil
+    }
+
     func start() -> TimerTransition {
         guard state == .idle else {
             return .none
@@ -68,6 +91,8 @@ final class TimerEngine {
             timerRemaining = configured
             setTimerDeadline(for: configured)
         }
+        closedPeriods = []
+        periodStart = clock.date
         state = .running
         return .stateChanged(.running)
     }
@@ -79,12 +104,14 @@ final class TimerEngine {
 
         switch mode {
         case .stopwatch:
+            closePeriod()
             stopwatchAccumulated = displayDuration
             stopwatchSegmentStartedAt = nil
         case .timer:
             if let completion = completeTimerIfDue() {
                 return completion
             }
+            closePeriod()
             timerRemaining = displayDuration
             timerDeadline = nil
             timerCompletionDate = nil
@@ -104,6 +131,7 @@ final class TimerEngine {
         case .timer:
             setTimerDeadline(for: timerRemaining)
         }
+        periodStart = clock.date
         state = .running
         return .stateChanged(.running)
     }
@@ -113,6 +141,7 @@ final class TimerEngine {
         case .stopwatch:
             let elapsed = displayDuration
             let wasActive = state != .idle
+            closePeriod()
             stopwatchAccumulated = .zero
             stopwatchSegmentStartedAt = nil
             state = .idle
@@ -152,9 +181,16 @@ final class TimerEngine {
     }
 
     /// Takes time out of an active stopwatch, such as time during which the Mac slept.
-    func takeOut(_ duration: Duration) {
+    func takeOut(_ duration: Duration, during periods: [DateInterval]) {
         guard mode == .stopwatch, state != .idle else { return }
-        stopwatchAccumulated -= min(max(.zero, duration), displayDuration)
+        closePeriod()
+        closedPeriods = closedPeriods?.removing(periods)
+        let elapsed = displayDuration
+        stopwatchAccumulated = elapsed - min(max(.zero, duration), elapsed)
+        if state == .running {
+            stopwatchSegmentStartedAt = clock.now
+            periodStart = clock.date
+        }
     }
 
     func completeIfDue() -> TimerTransition {
@@ -170,6 +206,7 @@ final class TimerEngine {
             return nil
         }
 
+        closePeriod()
         timerRemaining = .zero
         timerDeadline = nil
         self.timerCompletionDate = nil

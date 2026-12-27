@@ -253,6 +253,7 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertEqual(text(of: app.descendants(matching: .any)["summary.caption"]), "3 sessions")
         let rows = app.descendants(matching: .any).matching(identifier: "summary.activity")
         XCTAssertEqual(rows.allElementsBoundByIndex.map { text(of: $0) }, ["Deep Work, 1 hr 35 min", "Writing, 50 min", "Reading, 25 min"])
+        XCTAssertTrue(app.descendants(matching: .any)["summary.timeline"].exists)
         keepScreenshot(of: window, named: "7-summary-today")
 
         app.buttons["summary.period.week"].click()
@@ -281,9 +282,18 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertTrue(today.waitForNonExistence(timeout: 5))
         XCTAssertNotEqual(text(of: period), currentMonth)
         XCTAssertTrue(app.descendants(matching: .any)["summary.comparison"].exists)
+        XCTAssertTrue(text(of: app.descendants(matching: .any)["summary.chart.title"]).hasPrefix("Mostly "))
         keepScreenshot(of: window, named: "21-summary-past-month")
         app.buttons.matching(identifier: "summary.day").element(boundBy: 9).click()
         keepScreenshot(of: window, named: "22-summary-past-month-day")
+
+        // Only the wide panel has room for the trend, one click away.
+        if app.buttons["summary.trend.show"].exists {
+            app.buttons["summary.trend.show"].click()
+            XCTAssertTrue(app.buttons["summary.hours.show"].waitForExistence(timeout: 5))
+            keepScreenshot(of: window, named: "24-summary-trend")
+            app.buttons["summary.hours.show"].click()
+        }
 
         // The history starts two months ago.
         app.buttons["summary.previous"].click()

@@ -89,6 +89,10 @@ struct PeriodSummary: Equatable {
     let comparison: Comparison?
     /// Whether any session was completed before this period.
     let hasEarlierSessions: Bool
+    /// Only for a day. Nil when none of its sessions has times.
+    let timeline: DayTimeline?
+    /// Only for a week or a month. Nil when none of its sessions has times.
+    let workingHours: WorkingHours?
 
     init(period: SummaryPeriod, containing date: Date, sessions: [CompletedSession], now: Date, calendar: Calendar) {
         let interval = period.interval(containing: date, calendar: calendar)
@@ -105,6 +109,8 @@ struct PeriodSummary: Equatable {
         self.totals = totals
         today = isCurrent ? days.last { $0.start <= now } : nil
         hasEarlierSessions = sessions.contains { $0.completedAt < interval.start }
+        timeline = period == .day ? DayTimeline(sessions: inPeriod) : nil
+        workingHours = period == .day ? nil : WorkingHours(sessions: inPeriod, calendar: calendar)
 
         let elapsedDays = isCurrent ? days.count { $0.start <= now } : .max
         comparison = period == .day ? nil : Self.comparison(
@@ -140,6 +146,91 @@ struct PeriodSummary: Equatable {
             starts.append(next)
         }
         return starts
+    }
+}
+
+/// When the sessions of a day took place, from the first start to the last end.
+struct DayTimeline: Equatable {
+    struct Part: Equatable {
+        let activityID: UUID
+        let period: DateInterval
+    }
+
+    /// Earliest first.
+    let parts: [Part]
+    let span: DateInterval
+
+    init?(sessions: [CompletedSession]) {
+        parts = sessions
+            .flatMap { session in (session.workPeriods ?? []).map { Part(activityID: session.activityID, period: $0) } }
+            .sorted { $0.period.start < $1.period.start }
+        guard let start = parts.first?.period.start, let end = parts.map(\.period.end).max(), start < end else { return nil }
+        span = DateInterval(start: start, end: end)
+    }
+
+    /// Where a part starts and how long it is, as parts of the whole line.
+    func place(of part: Part) -> (start: Double, length: Double) {
+        (part.period.start.timeIntervalSince(span.start) / span.duration, part.period.duration / span.duration)
+    }
+}
+
+/// How the work of several days spreads over the hours of the day.
+struct WorkingHours: Equatable {
+    /// With fewer days, a habit cannot be told from chance.
+    static let fewestDays = 5
+    /// Less than this does not count as work in an hour.
+    private static let shortestWork: TimeInterval = 15 * 60
+
+    /// The seconds of work in each of the 24 hours.
+    let seconds: [TimeInterval]
+    /// Up to two ranges of hours with work on at least half of the days that have any, in the order of the day.
+    /// A range over midnight ends after 24.
+    let usualRanges: [Range<Int>]
+
+    init?(sessions: [CompletedSession], calendar: Calendar) {
+        var days = [Date: [TimeInterval]]()
+        for period in sessions.flatMap({ $0.workPeriods ?? [] }) {
+            var date = period.start
+            while date < period.end, let hour = calendar.dateInterval(of: .hour, for: date), hour.end > date {
+                let end = min(hour.end, period.end)
+                days[calendar.startOfDay(for: date), default: Array(repeating: 0, count: 24)][calendar.component(.hour, from: date)]
+                    += end.timeIntervalSince(date)
+                date = end
+            }
+        }
+        guard !days.isEmpty else { return nil }
+        let seconds = (0..<24).map { hour in days.values.reduce(0) { $0 + $1[hour] } }
+        self.seconds = seconds
+        usualRanges = days.count < Self.fewestDays ? [] : Self.longestRanges(
+            of: (0..<24).filter { hour in days.values.count { $0[hour] >= Self.shortestWork } * 2 >= days.count },
+            seconds: seconds
+        )
+    }
+
+    func isUsual(_ hour: Int) -> Bool {
+        usualRanges.contains { $0.contains(hour) || $0.contains(hour + 24) }
+    }
+
+    /// The hours worth showing. The early morning is left out unless there was work in it.
+    var shownHours: Range<Int> {
+        seconds[..<6].contains { $0 > 0 } ? 0..<24 : 6..<24
+    }
+
+    private static func longestRanges(of hours: [Int], seconds: [TimeInterval]) -> [Range<Int>] {
+        var ranges = [Range<Int>]()
+        for hour in hours {
+            if let last = ranges.last, last.upperBound == hour {
+                ranges[ranges.count - 1] = last.lowerBound..<(hour + 1)
+            } else {
+                ranges.append(hour..<(hour + 1))
+            }
+        }
+        if ranges.count > 1, let first = ranges.first, let last = ranges.last, first.lowerBound == 0, last.upperBound == 24 {
+            ranges.removeFirst()
+            ranges[ranges.count - 1] = last.lowerBound..<(24 + first.upperBound)
+        }
+        let work = { (range: Range<Int>) in range.reduce(0) { $0 + seconds[$1 % 24] } }
+        return ranges.sorted { work($0) > work($1) }.prefix(2).sorted { $0.lowerBound < $1.lowerBound }
     }
 }
 

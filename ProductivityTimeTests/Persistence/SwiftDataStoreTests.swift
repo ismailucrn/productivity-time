@@ -223,6 +223,36 @@ final class SwiftDataStoreTests: XCTestCase {
         XCTAssertEqual(restored.undecidedSleep, .seconds(10))
     }
 
+    func testWorkPeriodsAreStoredAndFollowCorrections() throws {
+        let activity = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
+        let end = Date(timeIntervalSince1970: 10_000)
+        let periods = [DateInterval(start: end.addingTimeInterval(-900), duration: 300), DateInterval(start: end.addingTimeInterval(-300), duration: 300)]
+        let session = CompletedSession(id: UUID(), activityID: activity.id, titleSnapshot: "Reading", mode: .stopwatch, duration: .seconds(600), completedAt: end, deliveryState: .pending, workPeriods: periods)
+        try store.saveCompleted(session)
+        XCTAssertEqual(try store.completedSession(session.id)?.workPeriods, periods)
+
+        try store.updateCompletedSession(session.id, duration: .seconds(600), completedAt: end.addingTimeInterval(-60))
+        XCTAssertEqual(try store.completedSession(session.id)?.workPeriods, periods.map { DateInterval(start: $0.start.addingTimeInterval(-60), duration: $0.duration) })
+
+        try store.updateCompletedSession(session.id, duration: .seconds(120), completedAt: end)
+        XCTAssertEqual(try store.completedSession(session.id)?.workPeriods, [DateInterval(start: end.addingTimeInterval(-120), end: end)])
+
+        var active = makeSnapshot(activity: activity, duration: .seconds(600))
+        active.workPeriods = periods
+        active.undecidedSleepPeriods = [periods[1]]
+        try store.saveActive(active)
+        XCTAssertEqual(try store.loadActive(), active)
+    }
+
+    func testSessionWithoutTimesStaysWithoutThemAfterACorrection() throws {
+        let activity = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
+        let session = makeSession(activity: activity)
+        try store.saveCompleted(session)
+        try store.updateCompletedSession(session.id, duration: .seconds(60), completedAt: session.completedAt)
+
+        XCTAssertNil(try XCTUnwrap(store.completedSession(session.id)).workPeriods)
+    }
+
     func testSingleSessionLookupMatchesTheHistory() throws {
         let activity = try store.createActivity(named: ActivityName("Reading"), createdAt: Date(timeIntervalSince1970: 100))
         let session = makeSession(activity: activity)

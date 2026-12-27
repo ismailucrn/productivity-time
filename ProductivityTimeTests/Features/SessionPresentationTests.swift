@@ -3,6 +3,22 @@ import XCTest
 @testable import ProductivityTime
 
 final class SessionPresentationTests: XCTestCase {
+    func testHistoryShowsTheHoursOfASessionWhenTheyAreKnown() {
+        let end = Date(timeIntervalSince1970: 1_704_110_400)
+        var session = CompletedSession(id: UUID(), activityID: UUID(), titleSnapshot: "Writing", mode: .stopwatch, duration: .seconds(7_200), completedAt: end, deliveryState: .pending)
+        XCTAssertFalse(SessionPresentation.dateText(for: session).contains("–"))
+
+        session.workPeriods = [DateInterval(start: end.addingTimeInterval(-18_000), duration: 3_600), DateInterval(start: end.addingTimeInterval(-3_600), duration: 3_600)]
+        let hours = "\(SessionPresentation.timeText(end.addingTimeInterval(-18_000)))–\(SessionPresentation.timeText(end))"
+        XCTAssertTrue(SessionPresentation.dateText(for: session).hasSuffix(hours))
+
+        // Paused overnight for more than a day, the hours alone would hide the first day.
+        let start = end.addingTimeInterval(-25 * 3_600)
+        session.workPeriods = [DateInterval(start: start, duration: 3_600), DateInterval(start: end.addingTimeInterval(-3_600), duration: 3_600)]
+        let days = [start, end].map { $0.formatted(.dateTime.day().month()) }
+        XCTAssertTrue(days.allSatisfy(SessionPresentation.dateText(for: session).contains))
+    }
+
     func testSettingsStatusPresentationCoversEveryConnectionAndNotificationState() {
         XCTAssertEqual(SettingsStatusPresentation.connectionLabel(for: .idle), "Not tested")
         XCTAssertEqual(SettingsStatusPresentation.connectionLabel(for: .testing), "Testing connection")
