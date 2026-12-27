@@ -237,9 +237,9 @@ final class ProductivityTimeUITests: XCTestCase {
         keepScreenshot(of: window, named: "6-smallest-window")
     }
 
-    func testSummaryShowsTodayAndThisWeek() {
+    func testSummaryShowsDaysWeeksAndMonths() {
         let app = emptyFixtureApp()
-        app.launchArguments.append("summary-week")
+        app.launchArguments.append("summary-sessions")
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 5))
@@ -255,7 +255,7 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertEqual(rows.allElementsBoundByIndex.map { text(of: $0) }, ["Deep Work, 1 hr 35 min", "Writing, 50 min", "Reading, 25 min"])
         keepScreenshot(of: window, named: "7-summary-today")
 
-        app.buttons["summary.week"].click()
+        app.buttons["summary.period.week"].click()
         let today = app.buttons["summary.day.today"]
         XCTAssertTrue(today.waitForExistence(timeout: 5))
         keepScreenshot(of: window, named: "8-summary-week")
@@ -264,6 +264,33 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertEqual(text(of: total), "2 hr 50 min")
         keepScreenshot(of: window, named: "9-summary-day")
         today.click()
+        app.buttons["summary.previous"].click()
+        XCTAssertTrue(app.buttons["summary.current"].waitForExistence(timeout: 5))
+        keepScreenshot(of: window, named: "23-summary-past-week")
+
+        app.buttons["summary.period.month"].click()
+        let period = app.descendants(matching: .any)["summary.period"]
+        let currentMonth = text(of: period)
+        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["summary.next"].isEnabled)
+        XCTAssertFalse(app.buttons["summary.current"].exists)
+        keepScreenshot(of: window, named: "20-summary-month")
+
+        app.buttons["summary.previous"].click()
+        XCTAssertTrue(app.buttons["summary.current"].waitForExistence(timeout: 5))
+        XCTAssertTrue(today.waitForNonExistence(timeout: 5))
+        XCTAssertNotEqual(text(of: period), currentMonth)
+        XCTAssertTrue(app.descendants(matching: .any)["summary.comparison"].exists)
+        keepScreenshot(of: window, named: "21-summary-past-month")
+        app.buttons.matching(identifier: "summary.day").element(boundBy: 9).click()
+        keepScreenshot(of: window, named: "22-summary-past-month-day")
+
+        // The history starts two months ago.
+        app.buttons["summary.previous"].click()
+        XCTAssertFalse(app.buttons["summary.previous"].isEnabled)
+        app.buttons["summary.current"].click()
+        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        XCTAssertEqual(text(of: period), currentMonth)
 
         let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
         corner.click(forDuration: 0.3, thenDragTo: corner.withOffset(CGVector(dx: -600, dy: -400)))
