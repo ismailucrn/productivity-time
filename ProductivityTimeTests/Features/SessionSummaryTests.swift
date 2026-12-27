@@ -170,6 +170,17 @@ final class SessionSummaryTests: XCTestCase {
         XCTAssertEqual(SummaryPresentation.leadingBlanks(before: december, calendar: try calendar(firstWeekday: 3)), 0)
     }
 
+    func testWeekOverNewYearIsNamedWithoutYears() throws {
+        let calendar = Calendar.current
+        let first = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 28)))
+        let last = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 3)))
+
+        let name = SummaryPresentation.name(of: .week, start: first, lastDay: last)
+
+        XCTAssertTrue(name.contains("28") && name.contains("3"))
+        XCTAssertFalse(name.contains("202"))
+    }
+
     func testWideSummaryLeavesTheTimerItsSmallestWidth() {
         XCTAssertTrue(SummaryPresentation.isWide(windowWidth: 1_080))
         XCTAssertFalse(SummaryPresentation.isWide(windowWidth: 1_079))

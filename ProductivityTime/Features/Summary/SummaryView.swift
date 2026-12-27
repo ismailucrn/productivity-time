@@ -371,6 +371,10 @@ enum SummaryPresentation {
 
     private static func dayRange(_ first: Date, _ last: Date) -> String {
         guard first < last else { return first.formatted(.dateTime.month(.abbreviated).day()) }
+        // The system adds the years to a range over New Year, which makes it too long.
+        guard Calendar.current.isDate(first, equalTo: last, toGranularity: .year) else {
+            return "\(dayRange(first, first)) – \(dayRange(last, last))"
+        }
         return (first..<last).formatted(.interval.month(.abbreviated).day())
     }
 }

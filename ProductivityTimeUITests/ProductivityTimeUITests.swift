@@ -264,6 +264,9 @@ final class ProductivityTimeUITests: XCTestCase {
         XCTAssertEqual(text(of: total), "2 hr 50 min")
         keepScreenshot(of: window, named: "9-summary-day")
         today.click()
+        app.buttons["summary.previous"].click()
+        XCTAssertTrue(app.buttons["summary.current"].waitForExistence(timeout: 5))
+        keepScreenshot(of: window, named: "23-summary-past-week")
 
         app.buttons["summary.period.month"].click()
         let period = app.descendants(matching: .any)["summary.period"]
