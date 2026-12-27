@@ -90,17 +90,10 @@ enum TimerPanelPresentation {
         min(minuteRange.upperBound, max(minuteRange.lowerBound, minutes))
     }
 
-    /// How full the window is, from 0 to 1. A timer fills over its configured duration, and a
-    /// stopwatch fills once per hour.
-    static func fillLevel(mode: SessionMode, displayed: Duration, configured: Duration?) -> Double {
-        let seconds = max(0, displayed.timeInterval)
-        switch mode {
-        case .timer:
-            guard let total = configured?.timeInterval, total > 0 else { return 0 }
-            return min(1, max(0, 1 - seconds / total))
-        case .stopwatch:
-            return seconds.truncatingRemainder(dividingBy: 3_600) / 3_600
-        }
+    /// How full the window is during a timer, from 0 to 1. A stopwatch shows `StopwatchRings`.
+    static func fillLevel(displayed: Duration, configured: Duration?) -> Double {
+        guard let total = configured?.timeInterval, total > 0 else { return 0 }
+        return min(1, max(0, 1 - max(0, displayed.timeInterval) / total))
     }
 
     static func configuredMinutes(from duration: Duration?, fallback: Int) -> Int {
