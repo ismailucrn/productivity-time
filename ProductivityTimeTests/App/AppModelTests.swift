@@ -34,8 +34,10 @@ final class AppModelTests: XCTestCase {
     func testMovingAnActivityRefreshesActivitiesAndKeepsTheSelection() throws {
         let store = try SwiftDataStore(container: SwiftDataStore.makeInMemoryContainer())
         let model = AppModel(repository: store, clock: TestClock(date: .now), refreshScheduler: TestRefreshScheduler())
-        let first = try model.createActivity(named: "Master")
-        let second = try model.createActivity(named: "Book")
+        _ = try model.createActivity(named: "Master")
+        _ = try model.createActivity(named: "Book")
+        let first = model.activities[0]
+        let second = model.activities[1]
         model.selectActivity(first.id)
 
         try model.moveActivity(second.id, toPlaceOf: first.id)

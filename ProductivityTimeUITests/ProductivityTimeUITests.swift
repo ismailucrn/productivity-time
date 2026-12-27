@@ -176,10 +176,8 @@ final class ProductivityTimeUITests: XCTestCase {
         func drag(_ name: String, onto other: String, at place: CGFloat) {
             let start = activityRow(named: name, in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             let end = activityRow(named: other, in: app).coordinate(withNormalizedOffset: CGVector(dx: place, dy: 0.5))
-            print("MARK \(Int(Date.now.timeIntervalSince1970 * 1000)) x")
             start.click(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
             Thread.sleep(forTimeInterval: 0.6)
-            print("MARK \(Int(Date.now.timeIntervalSince1970 * 1000)) x")
         }
         XCTAssertEqual(order(), names)
 
